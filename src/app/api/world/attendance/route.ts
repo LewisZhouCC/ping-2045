@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
+import { getAuthenticatedUserId } from "@/lib/auth";
 import { setRoomAttendance } from "@/lib/world-store";
 import type { AttendanceState } from "@/lib/world-types";
 
 export async function POST(req: Request) {
   try {
+    const cookieUserId = await getAuthenticatedUserId(req);
     const body = await req.json();
-    const userId = String(body.userId || "").trim();
+    const userId = cookieUserId || String(body.userId || "").trim();
     const eventId = String(body.eventId || "").trim();
     const state = String(body.state || "") as AttendanceState;
 

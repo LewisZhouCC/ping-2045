@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Calendar, ExternalLink, Loader2, LogOut, Sparkles, X } from "lucide-react";
 import type { CatConfig, WorldUserProfile } from "@/lib/world-types";
+import { GitHubMark } from "@/components/SiteHeader";
 import {
   CAT_ACCESSORIES,
   CAT_COATS,
@@ -36,7 +37,9 @@ export function CatProfileDrawer({
   onChatWithPeer,
 }: CatProfileDrawerProps) {
   const router = useRouter();
-  const [adoptTab, setAdoptTab] = useState<"github" | "bio">("github");
+  const pathname = usePathname();
+  const oauthHref = `/api/auth/github?returnTo=${encodeURIComponent(pathname || "/")}`;
+  const [adoptTab, setAdoptTab] = useState<"bio" | "github">("bio");
   const [ghInput, setGhInput] = useState("");
   const [nicknameInput, setNicknameInput] = useState("");
   const [bioInput, setBioInput] = useState("");
@@ -145,20 +148,28 @@ export function CatProfileDrawer({
             </p>
           </div>
 
-          {/* Source Switcher */}
-          <div className="mt-6 grid grid-cols-2 rounded-full bg-[#f7f8f9] p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setAdoptTab("github");
-                setError(null);
-              }}
-              className={`rounded-full py-2 font-medium transition-colors ${
-                adoptTab === "github" ? "bg-white text-[#131517] shadow-xs" : "text-[#5f6368]"
-              }`}
+          {/* Primary GitHub OAuth 2.0 Login */}
+          <div className="mt-6">
+            <a
+              href={oauthHref}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-[#131517] px-5 py-3 text-sm font-medium text-white shadow-xs transition-colors hover:bg-[#2a2e33]"
             >
-              GitHub 一键连接
-            </button>
+              <GitHubMark className="h-4 w-4" />
+              <span>使用 GitHub 授权登录</span>
+            </a>
+            <p className="mt-2 text-center text-xs text-[#8c9196]">
+              标准 OAuth 2.0 只读公开资料与仓库，跨设备同步你的猫猫与日程
+            </p>
+          </div>
+
+          <div className="my-5 flex items-center gap-3 text-xs text-[#8c9196]">
+            <div className="h-px flex-1 bg-black/[0.06]" />
+            <span>或免密码快速领养</span>
+            <div className="h-px flex-1 bg-black/[0.06]" />
+          </div>
+
+          {/* Fallback Source Switcher */}
+          <div className="grid grid-cols-2 rounded-full bg-[#f7f8f9] p-1 text-xs">
             <button
               type="button"
               onClick={() => {
@@ -171,9 +182,21 @@ export function CatProfileDrawer({
             >
               一句话自述领养
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAdoptTab("github");
+                setError(null);
+              }}
+              className={`rounded-full py-2 font-medium transition-colors ${
+                adoptTab === "github" ? "bg-white text-[#131517] shadow-xs" : "text-[#5f6368]"
+              }`}
+            >
+              GitHub ID 预览
+            </button>
           </div>
 
-          <form onSubmit={handleAdoptOrBindGitHub} className="mt-5 space-y-3">
+          <form onSubmit={handleAdoptOrBindGitHub} className="mt-4 space-y-3">
             {adoptTab === "github" ? (
               <input
                 type="text"
@@ -365,7 +388,14 @@ export function CatProfileDrawer({
                 </div>
 
                 {isSelf ? (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <a
+                      href={oauthHref}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#131517] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#2a2e33]"
+                    >
+                      <GitHubMark className="h-3 w-3" />
+                      <span>{user.githubUsername ? "重新授权" : "OAuth 授权绑定"}</span>
+                    </a>
                     <button
                       type="button"
                       onClick={() => {
@@ -373,9 +403,9 @@ export function CatProfileDrawer({
                         setGhInput(user.githubUsername || "");
                         setError(null);
                       }}
-                      className="text-xs font-medium text-[#131517] underline underline-offset-4 hover:opacity-70"
+                      className="text-xs text-[#5f6368] underline underline-offset-4 hover:text-[#131517]"
                     >
-                      {editingGithub ? "取消" : user.githubUsername ? "换绑账号" : "连接"}
+                      {editingGithub ? "收起" : "填 ID"}
                     </button>
                     {user.sourceUrl && (
                       <a

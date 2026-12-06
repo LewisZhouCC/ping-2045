@@ -1,4 +1,9 @@
 import { NextResponse } from "next/server";
+import {
+  buildSessionCookieHeader,
+  getAuthenticatedUserId,
+  signSessionToken,
+} from "@/lib/auth";
 import { extractFingerprint, fetchUrlContext } from "@/lib/llm";
 import { generateId } from "@/lib/store";
 import { upsertWorldUser } from "@/lib/world-store";
@@ -69,8 +74,12 @@ async function fetchGitHub(username: string): Promise<{
 
 export async function POST(req: Request) {
   try {
+    const url = new URL(req.url);
+    const isSecure = url.protocol === "https:";
+    const cookieUserId = await getAuthenticatedUserId(req);
     const body = await req.json();
-    const existingUserId = body.userId ? String(body.userId).trim() : undefined;
+    const existingUserId =
+      cookieUserId || (body.userId ? String(body.userId).trim() : undefined);
     const catConfig = body.catConfig as CatConfig | undefined;
 
     // Mode 1: Adopt or re-bind via GitHub public profile
@@ -121,7 +130,10 @@ export async function POST(req: Request) {
         fingerprint,
       });
 
-      return NextResponse.json({ user: saved });
+      const signed = await signSessionToken(saved.id);
+      const res = NextResponse.json({ user: saved });
+      res.headers.append("Set-Cookie", buildSessionCookieHeader(signed, isSecure));
+      return res;
     }
 
     // Mode 2: Adopt via nickname + 1-sentence bio / optional blog URL (or /skill.md agent)
@@ -151,7 +163,10 @@ export async function POST(req: Request) {
       autoBookMaxCny: Number(body.autoBookMaxCny ?? 0),
     });
 
-    return NextResponse.json({ user: saved });
+    const signed = await signSessionToken(saved.id);
+    const res = NextResponse.json({ user: saved });
+    res.headers.append("Set-Cookie", buildSessionCookieHeader(signed, isSecure));
+    return res;
   } catch (err) {
     console.error("[api/world/adopt] error:", err);
     return NextResponse.json({ error: "领养猫猫失败，请稍后重试" }, { status: 500 });

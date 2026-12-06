@@ -1,0 +1,39 @@
+import { NextResponse } from "next/server";
+
+export async function GET(req: Request) {
+  const clientId = process.env.GITHUB_CLIENT_ID?.trim();
+  const url = new URL(req.url);
+  const returnTo = url.searchParams.get("returnTo") || "/";
+  const safeReturnTo = returnTo.startsWith("/") ? returnTo : "/";
+
+  if (!clientId) {
+    return NextResponse.redirect(
+      new URL(`${safeReturnTo}?auth_error=oauth_not_configured`, url.origin)
+    );
+  }
+
+  const state = crypto.randomUUID().replace(/-/g, "");
+  const isSecure = url.protocol === "https:";
+  const redirectUri = `${url.origin}/api/auth/github/callback`;
+
+  const ghAuthorize = new URL("https://github.com/login/oauth/authorize");
+  ghAuthorize.searchParams.set("client_id", clientId);
+  ghAuthorize.searchParams.set("redirect_uri", redirectUri);
+  ghAuthorize.searchParams.set("scope", "read:user");
+  ghAuthorize.searchParams.set("state", state);
+
+  const res = NextResponse.redirect(ghAuthorize.toString());
+  res.headers.append(
+    "Set-Cookie",
+    `mewt_oauth_state=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${
+      isSecure ? "; Secure" : ""
+    }`
+  );
+  res.headers.append(
+    "Set-Cookie",
+    `mewt_oauth_return=${encodeURIComponent(safeReturnTo)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${
+      isSecure ? "; Secure" : ""
+    }`
+  );
+  return res;
+}

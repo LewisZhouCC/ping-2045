@@ -69,13 +69,17 @@ export default function RoomDetailPage({
         setMe(data.me || null);
         setMyAttendance(data.myAttendance || null);
         setEncounters(data.encounters || []);
+        const resolvedUid = data.me?.id || uid;
+        if (data.me?.id && data.me.id !== uid) {
+          setUserId(data.me.id);
+        }
 
         // Default to showing the latest encounter involving current user (if any)
         setActiveEncounter((prev) => {
           if (prev) return prev;
-          if (!uid) return null;
+          if (!resolvedUid) return null;
           const mine = (data.encounters || []).find(
-            (e: WorldEncounter) => e.userA.id === uid || e.userB.id === uid
+            (e: WorldEncounter) => e.userA.id === resolvedUid || e.userB.id === resolvedUid
           );
           if (mine) {
             setRevealedTurns(mine.dialogue.length);
@@ -90,12 +94,28 @@ export default function RoomDetailPage({
         setLoading(false);
       }
     },
-    [slug]
+    [slug, setUserId]
   );
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       setRoomShareUrl(`${window.location.origin}/events/${slug}`);
+      const params = new URLSearchParams(window.location.search);
+      const authErr = params.get("auth_error");
+      if (authErr) {
+        setError(
+          authErr === "oauth_not_configured"
+            ? "服务端尚未配置 GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET 密钥，请先完成配置或使用一句话领养。"
+            : "GitHub 授权登录未完成，请重试。"
+        );
+        params.delete("auth_error");
+        const nextQs = params.toString();
+        window.history.replaceState(
+          {},
+          "",
+          `${window.location.pathname}${nextQs ? `?${nextQs}` : ""}`
+        );
+      }
     }
     if (!hydrated) return;
     fetchRoom(userId);
@@ -447,9 +467,12 @@ export default function RoomDetailPage({
           setMe(user);
           fetchRoom(user.id);
         }}
-        onLogout={() => {
+        onLogout={async () => {
+          await fetch("/api/auth/logout", { method: "POST" });
           setUserId(null);
           setMe(null);
+          setMyAttendance(null);
+          setActiveEncounter(null);
           fetchRoom(null);
         }}
         onClose={() => setDrawerState((s) => ({ ...s, open: false }))}

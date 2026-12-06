@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import type { EventSource, WorldEventView, WorldUserProfile } from "@/lib/world-types";
 import { useMewtUserId } from "@/lib/use-mewt-session";
-import { SiteHeader } from "@/components/SiteHeader";
+import { SiteHeader, GitHubMark } from "@/components/SiteHeader";
 import { AgentPlayground } from "@/components/AgentPlayground";
 import { CatAvatar } from "@/components/CatAvatar";
 import { CatProfileDrawer } from "@/components/CatProfileDrawer";
@@ -36,6 +36,7 @@ export default function NeighborhoodMapPage() {
 
   const [events, setEvents] = useState<WorldEventView[]>([]);
   const [me, setMe] = useState<WorldUserProfile | null>(null);
+  const [oauthConfigured, setOauthConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [roaming, setRoaming] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -46,6 +47,30 @@ export default function NeighborhoodMapPage() {
   const [adopting, setAdopting] = useState(false);
   const [adoptError, setAdoptError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const authErr = params.get("auth_error");
+    if (authErr) {
+      const msgMap: Record<string, string> = {
+        oauth_not_configured:
+          "服务端尚未配置 GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET 密钥；配置前你仍可直接输入 GitHub ID 快速预览。",
+        invalid_state: "GitHub 登录校验已过期，请重新点击登录。",
+        token_failed: "GitHub 授权码兑换失败，请重试。",
+        profile_failed: "读取 GitHub 账号资料失败，请重试。",
+        server_error: "GitHub 登录出现异常，请稍后重试。",
+      };
+      setAdoptError(msgMap[authErr] || "GitHub 登录未完成，请重试。");
+      params.delete("auth_error");
+      const nextQs = params.toString();
+      window.history.replaceState(
+        {},
+        "",
+        `${window.location.pathname}${nextQs ? `?${nextQs}` : ""}`
+      );
+    }
+  }, []);
+
   const fetchWorld = useCallback(
     async (uid: string | null) => {
       try {
@@ -55,13 +80,17 @@ export default function NeighborhoodMapPage() {
         const data = await res.json();
         setEvents(data.events || []);
         setMe(data.me || null);
+        setOauthConfigured(Boolean(data.oauthConfigured));
+        if (data.me?.id && data.me.id !== uid) {
+          setUserId(data.me.id);
+        }
       } catch {
         // silent retry
       } finally {
         setLoading(false);
       }
     },
-    []
+    [setUserId]
   );
 
   useEffect(() => {
@@ -199,28 +228,49 @@ export default function NeighborhoodMapPage() {
         <section className="mt-5">
           {!me ? (
             <div className="flex flex-col gap-3 rounded-2xl bg-white p-3.5 shadow-[0_1px_2px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06] md:flex-row md:items-center md:justify-between">
-              <form
-                onSubmit={handleQuickGitHubAdopt}
-                className="flex min-w-0 flex-1 items-center gap-3 pl-1"
-              >
-                <CatAvatar seed={ghInput || "Mewt"} traits="agent 眼镜" size={34} />
-                <input
-                  type="text"
-                  value={ghInput}
-                  onChange={(e) => setGhInput(e.target.value)}
-                  placeholder="输入 GitHub ID（如 LewisZhouCC）3 秒生成你的猫猫，或点右侧写一句话领养"
-                  className="w-full bg-transparent text-sm text-[#131517] placeholder:text-[#8c9196] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={adopting || !ghInput.trim()}
-                  className="shrink-0 rounded-full bg-[#131517] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#2a2e33] disabled:opacity-40"
+              {oauthConfigured ? (
+                <div className="flex items-center gap-3 pl-1">
+                  <CatAvatar seed="Mewt" traits="agent 眼镜" size={34} />
+                  <div className="text-sm text-[#5f6368]">
+                    <span className="font-medium text-[#131517]">先派你的数字猫猫进街区</span>
+                    <span className="ml-2">
+                      使用 GitHub 授权自动生成专属猫猫，跨设备同步你的房间与日程
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleQuickGitHubAdopt}
+                  className="flex min-w-0 flex-1 items-center gap-3 pl-1"
                 >
-                  {adopting ? "读取中…" : "连接 GitHub"}
-                </button>
-              </form>
+                  <CatAvatar seed={ghInput || "Mewt"} traits="agent 眼镜" size={34} />
+                  <input
+                    type="text"
+                    value={ghInput}
+                    onChange={(e) => setGhInput(e.target.value)}
+                    placeholder="使用右侧 GitHub 登录，或输入 GitHub ID（如 LewisZhouCC）3 秒生成猫猫"
+                    className="w-full bg-transparent text-sm text-[#131517] placeholder:text-[#8c9196] focus:outline-none"
+                  />
+                  {ghInput.trim() && (
+                    <button
+                      type="submit"
+                      disabled={adopting}
+                      className="shrink-0 rounded-full bg-black/[0.08] px-3.5 py-1.5 text-xs font-medium text-[#131517] transition-colors hover:bg-black/[0.14] disabled:opacity-40"
+                    >
+                      {adopting ? "读取中…" : "快速预览"}
+                    </button>
+                  )}
+                </form>
+              )}
 
-              <div className="flex shrink-0 items-center gap-2 border-t border-black/[0.06] pt-2.5 md:border-l md:border-t-0 md:pl-4 md:pt-0">
+              <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-black/[0.06] pt-2.5 md:border-l md:border-t-0 md:pl-4 md:pt-0">
+                <a
+                  href="/api/auth/github?returnTo=/"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#131517] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#2a2e33]"
+                >
+                  <GitHubMark className="h-3.5 w-3.5" />
+                  <span>使用 GitHub 登录</span>
+                </a>
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(true)}
@@ -234,7 +284,7 @@ export default function NeighborhoodMapPage() {
                   className="inline-flex items-center gap-1 rounded-full bg-black/[0.05] px-3 py-1.5 text-xs font-medium text-[#5f6368] hover:text-[#131517]"
                 >
                   {copiedSkill ? <Check className="h-3 w-3 text-emerald-600" /> : <Terminal className="h-3 w-3" />}
-                  {copiedSkill ? "已复制 /skill.md" : "Agent 协议接入"}
+                  {copiedSkill ? "已复制 /skill.md" : "Agent 协议"}
                 </button>
               </div>
             </div>
@@ -452,7 +502,8 @@ export default function NeighborhoodMapPage() {
           setMe(user);
           fetchWorld(user.id);
         }}
-        onLogout={() => {
+        onLogout={async () => {
+          await fetch("/api/auth/logout", { method: "POST" });
           setUserId(null);
           setMe(null);
           fetchWorld(null);

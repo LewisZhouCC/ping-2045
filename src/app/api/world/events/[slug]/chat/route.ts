@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getAuthenticatedUserId } from "@/lib/auth";
 import { generateWorldEncounter } from "@/lib/llm";
 import {
   getRoomDetailBySlug,
@@ -12,8 +13,9 @@ export async function POST(
 ) {
   try {
     const { slug } = await context.params;
-    const body = await req.json();
-    const userId = String(body.userId || "").trim();
+    const cookieUserId = await getAuthenticatedUserId(req);
+    const body = await req.json().catch(() => ({}));
+    const userId = cookieUserId || String(body.userId || "").trim();
     const targetPeerId = body.targetPeerId ? String(body.targetPeerId).trim() : undefined;
 
     if (!userId) {
