@@ -56,7 +56,7 @@ export function SiteHeader({ me, onOpenMyProfile }: SiteHeaderProps) {
             isAbout ? "font-semibold text-[#131517]" : "text-[#5f6368] hover:text-[#131517]"
           }`}
         >
-          产品故事
+          关于 Mewt
         </Link>
         <Link
           href="/skill.md"
