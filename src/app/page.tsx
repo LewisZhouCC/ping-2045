@@ -190,6 +190,9 @@ export default function EncounterHubHomePage() {
       }
       setGhProfile(data.profile);
       setSelectedAgentId(data.agent.id);
+      if (data.participantId && typeof window !== "undefined") {
+        localStorage.setItem("ping2045_user_id", data.participantId);
+      }
       await fetchHub();
     } catch {
       setGhError("网络异常，请重试");

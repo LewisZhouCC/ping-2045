@@ -152,6 +152,7 @@ export async function POST(req: Request) {
         fingerprint,
       },
       agent,
+      participantId: `usr_gh_${username.toLowerCase()}`,
     });
   } catch (err) {
     console.error("[api/agent/from-github] error:", err);

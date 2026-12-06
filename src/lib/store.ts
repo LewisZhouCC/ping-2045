@@ -310,13 +310,27 @@ export async function getActiveAppointmentForUser(userId: string): Promise<Appoi
 }
 
 /**
- * Atomically claim the next waiting pair (real attendees prioritized over seed personas).
- * Marks both participants as 'matched' immediately to prevent double-booking under concurrency.
+ * Atomically claim the next waiting pair.
+ * If preferredUserId is provided (first-person user action: "let MY cat make a friend"),
+ * always anchor the pair on that user's cat and match them with an available peer.
  */
-export async function claimNextWaitingPair(): Promise<[Participant, Participant] | null> {
+export async function claimNextWaitingPair(
+  preferredUserId?: string
+): Promise<[Participant, Participant] | null> {
   const db = await getD1();
   if (!db) {
     const store = getMemStore();
+    if (preferredUserId) {
+      const me = store.participants.find((p) => p.id === preferredUserId);
+      const peer = store.participants.find(
+        (p) => p.id !== preferredUserId && p.status === "waiting"
+      );
+      if (me && peer) {
+        me.status = "matched";
+        peer.status = "matched";
+        return [me, peer];
+      }
+    }
     const waiting = store.participants.filter((p) => p.status === "waiting");
     if (waiting.length < 2) return null;
     const humans = waiting.filter((p) => !p.isSeed);
@@ -330,6 +344,40 @@ export async function claimNextWaitingPair(): Promise<[Participant, Participant]
     pair[0].status = "matched";
     pair[1].status = "matched";
     return pair;
+  }
+
+  if (preferredUserId) {
+    const meRow = await db
+      .prepare("SELECT * FROM participants WHERE id = ?")
+      .bind(preferredUserId)
+      .first();
+    const peerRow = await db
+      .prepare(
+        `SELECT * FROM participants
+         WHERE id != ? AND status = 'waiting'
+         ORDER BY is_seed ASC, created_at DESC
+         LIMIT 1`
+      )
+      .bind(preferredUserId)
+      .first();
+
+    if (meRow && peerRow) {
+      const me = rowToParticipant(meRow);
+      const peer = rowToParticipant(peerRow);
+      const claimPeer = await db
+        .prepare("UPDATE participants SET status = 'matched' WHERE id = ? AND status = 'waiting'")
+        .bind(peer.id)
+        .run();
+      if ((claimPeer.meta?.changes ?? 0) > 0) {
+        await db
+          .prepare("UPDATE participants SET status = 'matched' WHERE id = ?")
+          .bind(me.id)
+          .run();
+        me.status = "matched";
+        peer.status = "matched";
+        return [me, peer];
+      }
+    }
   }
 
   const res = await db

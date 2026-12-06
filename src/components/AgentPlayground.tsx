@@ -9,6 +9,7 @@ interface AgentPlaygroundProps {
   activeAppt: Appointment | null;
   revealedTurns: number;
   venueLabel?: string;
+  myUserId?: string | null;
 }
 
 interface Coord {
@@ -35,6 +36,7 @@ export function AgentPlayground({
   activeAppt,
   revealedTurns,
   venueLabel = "漕河泾 AI Hacker House",
+  myUserId = null,
 }: AgentPlaygroundProps) {
   const [tick, setTick] = useState(0);
 
@@ -159,9 +161,19 @@ export function AgentPlayground({
             </div>
 
             {/* Minimal Nameplate */}
-            <div className="mt-1 rounded-full bg-white/95 px-2.5 py-0.5 text-xs font-medium text-[#131517] shadow-xs ring-1 ring-black/[0.06]">
+            <div
+              className={`mt-1 rounded-full px-2.5 py-0.5 text-xs font-medium shadow-xs ring-1 ${
+                p.id === myUserId
+                  ? "bg-[#131517] text-white ring-[#131517]"
+                  : "bg-white/95 text-[#131517] ring-black/[0.06]"
+              }`}
+            >
               {p.nickname}
-              {!p.isSeed && <span className="ml-1 text-amber-600">· 真人</span>}
+              {p.id === myUserId ? (
+                <span className="ml-1 text-amber-300">· 我的猫猫</span>
+              ) : !p.isSeed ? (
+                <span className="ml-1 text-amber-600">· 真人</span>
+              ) : null}
             </div>
 
             {isSpotlight && (

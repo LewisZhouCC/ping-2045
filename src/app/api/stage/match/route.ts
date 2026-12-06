@@ -7,11 +7,19 @@ import {
 } from "@/lib/store";
 import { generateMatchAndCard } from "@/lib/llm";
 
-export async function POST() {
-  const pair = await claimNextWaitingPair();
+export async function POST(req: Request) {
+  let preferredUserId: string | undefined;
+  try {
+    const body = await req.json();
+    if (body?.userId) preferredUserId = String(body.userId).trim();
+  } catch {
+    // empty body allowed
+  }
+
+  const pair = await claimNextWaitingPair(preferredUserId);
   if (!pair) {
     return NextResponse.json(
-      { error: "当前等待池不足 2 人，先让观众扫码入池或重置种子数据" },
+      { error: "场内暂时没有新的空闲猫猫了，可以点重置再逛一圈" },
       { status: 400 }
     );
   }

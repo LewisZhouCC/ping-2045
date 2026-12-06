@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import {
   ArrowLeft,
-  Check,
+  CalendarPlus,
   Clock,
   Loader2,
   MapPin,
@@ -16,6 +16,7 @@ import {
 import type { Appointment, Participant } from "@/lib/types";
 import { AgentPlayground } from "@/components/AgentPlayground";
 import { CatAvatar } from "@/components/CatAvatar";
+import { downloadHubEventIcs } from "@/lib/ics";
 
 const EVENT_PRESETS: Array<{
   slug: string;
@@ -120,6 +121,7 @@ function StageContent() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [llmMode, setLlmMode] = useState<"live" | "mock">("mock");
   const [joinUrl, setJoinUrl] = useState("https://ping.lewiszhou.dev/event/ship-it-sunday");
+  const [myUserId, setMyUserId] = useState<string | null>(null);
 
   const [matching, setMatching] = useState(false);
   const [activeAppt, setActiveAppt] = useState<Appointment | null>(null);
@@ -147,6 +149,8 @@ function StageContent() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       setJoinUrl(`${window.location.origin}/event/ship-it-sunday`);
+      const savedId = localStorage.getItem("ping2045_user_id");
+      if (savedId) setMyUserId(savedId);
     }
     fetchState();
     const timer = setInterval(fetchState, 2500);
@@ -169,14 +173,24 @@ function StageContent() {
     }
   }, [activeAppt, revealedTurns, cardRevealed]);
 
+  const myCat =
+    (myUserId && participants.find((p) => p.id === myUserId)) ||
+    participants.find((p) => !p.isSeed) ||
+    participants[0] ||
+    null;
+
   const handleTriggerMatch = async () => {
     setError(null);
     setMatching(true);
     try {
-      const res = await fetch("/api/stage/match", { method: "POST" });
+      const res = await fetch("/api/stage/match", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: myCat?.id }),
+      });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "撮合失败");
+        setError(data.error || "暂时没找到新的空闲猫猫");
         return;
       }
       setRevealedTurns(0);
@@ -272,7 +286,7 @@ function StageContent() {
             {activePreset.livePool && (
               <button
                 type="button"
-                disabled={matching || waitingCount < 2}
+                disabled={matching || waitingCount < 1}
                 onClick={handleTriggerMatch}
                 className="inline-flex items-center gap-2 rounded-full bg-[#131517] px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform duration-150 hover:bg-[#2a2e33] active:scale-[0.98] disabled:opacity-40"
               >
@@ -281,7 +295,7 @@ function StageContent() {
                 ) : (
                   <Sparkles className="h-4 w-4" />
                 )}
-                让两只猫猫碰瓷
+                {myCat ? `让 ${myCat.nickname} 的猫猫去交朋友` : "让我的猫猫去交朋友"}
               </button>
             )}
           </div>
@@ -297,6 +311,7 @@ function StageContent() {
             activeAppt={activePreset.livePool ? activeAppt : null}
             revealedTurns={activePreset.livePool ? revealedTurns : 0}
             venueLabel={activePreset.venue}
+            myUserId={myCat?.id || null}
           />
         </section>
 
@@ -304,7 +319,7 @@ function StageContent() {
         <aside className="space-y-5 lg:col-span-4">
           {activePreset.livePool && activeAppt && cardRevealed ? (
             <div className="rounded-3xl bg-white p-6 shadow-[0_1px_3px_rgba(19,21,23,0.04),0_16px_40px_-16px_rgba(19,21,23,0.12)] ring-1 ring-black/[0.06]">
-              <div className="text-sm font-medium text-amber-700">刚刚敲定的线下赴约卡</div>
+              <div className="text-sm font-medium text-amber-700">你的猫猫刚交到一位好朋友</div>
 
               <div className="mt-4 flex items-center justify-center gap-4 rounded-2xl bg-[#f7f8f9] py-4">
                 <div className="flex flex-col items-center">
@@ -351,25 +366,37 @@ function StageContent() {
                 </span>
               </div>
 
-              {activeAppt.statusA === "accepted" && activeAppt.statusB === "accepted" && (
-                <div className="mt-3 flex items-center justify-center gap-1.5 rounded-xl bg-emerald-50 py-2 text-sm font-medium text-emerald-700">
-                  <Check className="h-4 w-4" />
-                  双方已赴约 · 接头暗号已发至手机
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() =>
+                  downloadHubEventIcs({
+                    title: `和 ${activeAppt.userBNickname}（猫猫好朋友的家长）见面`,
+                    startIso: "20261206T204500",
+                    location: activeAppt.meetingSpot,
+                    whyMatch: activeAppt.resonanceReason,
+                    source: "Mewt 喵遇",
+                  })
+                }
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-[#131517] px-4 py-2.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#2a2e33]"
+              >
+                <CalendarPlus className="h-4 w-4" />
+                去见见 TA 的家长（写入日历）
+              </button>
             </div>
           ) : (
             <div className="rounded-3xl bg-white p-6 text-center shadow-[0_1px_3px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06]">
               <div className="mx-auto flex justify-center">
-                <CatAvatar seed={activePreset.slug} traits="coffee 眼镜" size={56} />
+                <CatAvatar seed={myCat?.nickname || activePreset.slug} traits="coffee 眼镜" size={56} />
               </div>
               <h2 className="mt-3 text-base font-semibold text-[#131517]">
-                {activePreset.livePool ? "点击「让两只猫猫碰瓷」" : "本场活动的猫猫已就位"}
+                {activePreset.livePool
+                  ? `看看 ${myCat?.nickname || "你"} 的猫猫会和谁玩到一起`
+                  : "本场活动的猫猫已就位"}
               </h2>
               <p className="mt-1.5 text-sm leading-relaxed text-[#5f6368]">
                 {activePreset.livePool
-                  ? "两只猫猫会走到场地中央聊出非显性共鸣，并直接生成确定性赴约卡。"
-                  : "切换到 Ship it Sunday 可以现场实时触发猫猫预社交碰瓷。"}
+                  ? "点击上方按钮，让你的猫猫主动去场地里找一位最同频的新朋友，聊完给你带回一张赴约卡。"
+                  : "切换到 Ship it Sunday 可以让你的猫猫在场地里实时交朋友。"}
               </p>
             </div>
           )}
