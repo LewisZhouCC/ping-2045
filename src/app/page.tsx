@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   CalendarPlus,
@@ -20,6 +21,9 @@ import {
 import type { EnrichedProposal, EventSource, HubEvent, RegisteredAgent } from "@/lib/hub-types";
 import { downloadHubEventIcs } from "@/lib/ics";
 import { CatAvatar, deriveCatStyle } from "@/components/CatAvatar";
+import { SiteHeader } from "@/components/SiteHeader";
+import { CatProfileDrawer } from "@/components/CatProfileDrawer";
+import { useMewtSession } from "@/lib/use-mewt-session";
 
 const SOURCE_LABEL: Record<EventSource, string> = {
   luma: "Luma",
@@ -72,10 +76,13 @@ function getDateBadge(timeLabel: string): { day: string; sub: string } {
 }
 
 export default function EncounterHubHomePage() {
+  const router = useRouter();
+  const { session, saveSession, updateCatOverride } = useMewtSession();
+  const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
+
   const [events, setEvents] = useState<HubEvent[]>([]);
   const [agents, setAgents] = useState<RegisteredAgent[]>([]);
   const [proposals, setProposals] = useState<EnrichedProposal[]>([]);
-  const [selectedAgentId, setSelectedAgentId] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [dispatching, setDispatching] = useState(false);
   const [injecting, setInjecting] = useState(false);
@@ -84,17 +91,10 @@ export default function EncounterHubHomePage() {
   const [showDemoTools, setShowDemoTools] = useState(false);
   const [copiedSkill, setCopiedSkill] = useState(false);
 
-  // Live GitHub -> Cat Persona state
+  // Quick GitHub onboarding input on homepage
   const [ghInput, setGhInput] = useState("");
   const [ghLoading, setGhLoading] = useState(false);
   const [ghError, setGhError] = useState<string | null>(null);
-  const [ghProfile, setGhProfile] = useState<{
-    username: string;
-    displayName: string;
-    languages: string[];
-    repoNames: string[];
-    fingerprint: { tags: string[]; vibe: string; hiddenHook: string };
-  } | null>(null);
 
   const fetchHub = useCallback(async () => {
     try {
@@ -104,13 +104,6 @@ export default function EncounterHubHomePage() {
       setEvents(data.events || []);
       setAgents(data.agents || []);
       setProposals(data.proposals || []);
-      setSelectedAgentId((prev) => {
-        if (prev && (data.agents || []).some((a: RegisteredAgent) => a.id === prev)) {
-          return prev;
-        }
-        const cliAgent = (data.agents || []).find((a: RegisteredAgent) => a.id !== "agt_lewis_demo");
-        return cliAgent?.id || data.agents?.[0]?.id || "";
-      });
     } catch {
       // silent retry
     } finally {
@@ -124,10 +117,13 @@ export default function EncounterHubHomePage() {
     return () => clearInterval(timer);
   }, [fetchHub]);
 
-  const activeAgent = agents.find((a) => a.id === selectedAgentId) || agents[0];
-  const isCliConnected = agents.some(
-    (a) => a.id !== "agt_lewis_demo" && Date.now() - a.lastSeenAt < 15000
-  );
+  const cliAgent = agents.find((a) => a.id === "agt_lewis_cli_live");
+  const isCliConnected = Boolean(cliAgent && Date.now() - cliAgent.lastSeenAt < 15000);
+
+  // Strict multi-tenant resolution: always scope proposals & dispatch to current user's session!
+  const activeAgentId = useCliAgent && cliAgent
+    ? cliAgent.id
+    : session?.agentId || agents[0]?.id || "agt_lewis_demo";
 
   const handleDispatch = async () => {
     setDispatching(true);
@@ -136,7 +132,7 @@ export default function EncounterHubHomePage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          agentId: activeAgent?.id,
+          agentId: activeAgentId,
           simulateDemoAgent: !useCliAgent,
         }),
       });
@@ -159,7 +155,6 @@ export default function EncounterHubHomePage() {
   const handleReset = async () => {
     await fetch("/api/hub/reset", { method: "POST" });
     setShowSkipped(false);
-    setGhProfile(null);
     setGhInput("");
     setGhError(null);
     await fetchHub();
@@ -188,11 +183,18 @@ export default function EncounterHubHomePage() {
         setGhError(data.error || "生成失败");
         return;
       }
-      setGhProfile(data.profile);
-      setSelectedAgentId(data.agent.id);
-      if (data.participantId && typeof window !== "undefined") {
-        localStorage.setItem("ping2045_user_id", data.participantId);
-      }
+      saveSession({
+        participantId: data.participantId,
+        agentId: data.agent.id,
+        nickname: data.profile.displayName,
+        githubUsername: data.profile.username,
+        sourceUrl: `https://github.com/${data.profile.username}`,
+        tags: data.profile.fingerprint.tags,
+        hiddenHook: data.profile.fingerprint.hiddenHook,
+        repoNames: data.profile.repoNames,
+        catOverride: session?.catOverride || {},
+      });
+      setGhInput("");
       await fetchHub();
     } catch {
       setGhError("网络异常，请重试");
@@ -213,9 +215,7 @@ export default function EncounterHubHomePage() {
     await fetchHub();
   };
 
-  const agentProposals = activeAgent
-    ? proposals.filter((p) => p.agentId === activeAgent.id)
-    : [];
+  const agentProposals = proposals.filter((p) => p.agentId === activeAgentId);
   const proposalByEvent = new Map(agentProposals.map((p) => [p.eventId, p]));
 
   const skippedEvents = events.filter((e) => proposalByEvent.get(e.id)?.status === "l3_silent_skip");
@@ -235,45 +235,10 @@ export default function EncounterHubHomePage() {
         }}
       />
 
-      {/* Clean Single-Line Luma Header */}
-      <header className="relative mx-auto flex max-w-4xl items-center justify-between px-6 py-6">
-        <Link href="/" className="flex items-center gap-2.5 text-[#131517]">
-          <CatAvatar seed={activeAgent?.ownerName || "Lewis"} traits="agent 眼镜" size={32} />
-          <span className="text-lg font-semibold tracking-tight">Mewt</span>
-          <span className="text-sm font-normal text-[#8c9196]">喵遇</span>
-        </Link>
+      {/* Unified Global Header */}
+      <SiteHeader session={session} onOpenMyProfile={() => setProfileDrawerOpen(true)} />
 
-        <nav className="flex items-center gap-6 text-sm text-[#5f6368]">
-          <Link href="/stage" className="transition-colors duration-150 hover:text-[#131517]">
-            猫猫游乐场
-          </Link>
-          <Link
-            href="/event/ship-it-sunday"
-            className="transition-colors duration-150 hover:text-[#131517]"
-          >
-            现场入池
-          </Link>
-          <Link
-            href="/skill.md"
-            target="_blank"
-            className="transition-colors duration-150 hover:text-[#131517]"
-          >
-            skill.md
-          </Link>
-          {hasDispatched && (
-            <button
-              type="button"
-              onClick={handleReset}
-              className="inline-flex items-center gap-1 text-[#8c9196] transition-colors duration-150 hover:text-[#131517]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              重置
-            </button>
-          )}
-        </nav>
-      </header>
-
-      <main className="relative mx-auto max-w-4xl px-6 pb-24 pt-6">
+      <main className="relative mx-auto max-w-5xl px-6 pb-24 pt-6">
         {/* Clean Luma Page Title & Single Control Row */}
         <section className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
           <div>
@@ -323,19 +288,19 @@ export default function EncounterHubHomePage() {
             </button>
           </div>
 
-          {/* Story B: Hosted Cat Experience for Visitors Without a Personal Agent Yet */}
-          {!ghProfile ? (
+          {/* Story B: Hosted Cat Experience or Active Tenant Cat Card */}
+          {!session ? (
             <form
               onSubmit={handleImportGitHub}
               className="flex flex-col gap-3 rounded-2xl bg-white p-3.5 shadow-[0_1px_2px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06] sm:flex-row sm:items-center"
             >
               <div className="flex min-w-0 flex-1 items-center gap-3 pl-1">
-                <CatAvatar seed={ghInput || "Lewis"} traits="agent 眼镜" size={36} />
+                <CatAvatar seed={ghInput || "Mewt"} traits="agent 眼镜" size={36} />
                 <input
                   type="text"
                   value={ghInput}
                   onChange={(e) => setGhInput(e.target.value)}
-                  placeholder="还没有常驻 Agent？输入 GitHub ID（如 LewisZhouCC），在网页临时托管一只猫猫体验"
+                  placeholder="还没有常驻 Agent？输入 GitHub ID（如 LewisZhouCC），在网页领养你的猫猫"
                   className="w-full bg-transparent text-sm text-[#131517] placeholder:text-[#8c9196] focus:outline-none"
                 />
               </div>
@@ -356,45 +321,44 @@ export default function EncounterHubHomePage() {
             </form>
           ) : (
             (() => {
-              const catTraits = `${ghProfile.languages.join(" ")} ${ghProfile.fingerprint.tags.join(" ")}`;
-              const style = deriveCatStyle(ghProfile.displayName, catTraits);
+              const catTraits = session.tags.join(" ");
+              const style = deriveCatStyle(session.nickname, catTraits, session.catOverride);
               return (
                 <div className="flex flex-col justify-between gap-4 rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06] sm:flex-row sm:items-center">
                   <div className="flex items-start gap-4">
                     <div className="shrink-0 rounded-2xl bg-[#f7f8f9] p-1.5">
-                      <CatAvatar seed={ghProfile.displayName} traits={catTraits} size={56} walking />
+                      <CatAvatar
+                        seed={session.nickname}
+                        traits={catTraits}
+                        override={session.catOverride}
+                        size={56}
+                        walking
+                      />
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-baseline gap-2">
                         <span className="text-base font-semibold text-[#131517]">
-                          {ghProfile.displayName} 的数字猫猫
+                          {session.nickname} 的数字猫猫
                         </span>
                         <span className="text-sm text-[#8c9196]">
-                          {style.coatName} · {style.accessoryLabel} · 来自 GitHub @{ghProfile.username}
+                          {style.coatName} · {style.accessoryLabel}
+                          {session.githubUsername ? ` · GitHub @${session.githubUsername}` : ""}
                         </span>
                       </div>
                       <p className="mt-1 text-sm text-[#131517]">
-                        {ghProfile.fingerprint.tags.join(" · ")}
+                        {session.tags.join(" · ")}
                       </p>
                       <p className="mt-1 text-sm text-[#5f6368]">
-                        {ghProfile.fingerprint.hiddenHook}
-                        {ghProfile.repoNames.length > 0 && (
-                          <span className="ml-2 text-[#8c9196]">
-                            （近期仓库：{ghProfile.repoNames.slice(0, 3).join(" / ")}）
-                          </span>
-                        )}
+                        {session.hiddenHook}
                       </p>
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setGhProfile(null);
-                      setGhInput("");
-                    }}
-                    className="shrink-0 self-end text-sm text-[#8c9196] transition-colors duration-150 hover:text-[#131517] sm:self-center"
+                    onClick={() => setProfileDrawerOpen(true)}
+                    className="shrink-0 self-end rounded-full bg-black/[0.05] px-3.5 py-1.5 text-xs font-medium text-[#131517] transition-colors duration-150 hover:bg-black/[0.1] sm:self-center"
                   >
-                    换一个 ID
+                    管理我的猫猫与日程
                   </button>
                 </div>
               );
@@ -430,8 +394,8 @@ export default function EncounterHubHomePage() {
                 const displayCats = myCatJoined
                   ? [
                       {
-                        name: `${activeAgent?.ownerName || "Lewis"} (你)`,
-                        traits: activeAgent?.interests.join(" ") || "agent 眼镜",
+                        name: `${session?.nickname || "你"} (我)`,
+                        traits: session?.tags.join(" ") || "agent 眼镜",
                       },
                       ...baseCats,
                     ]
@@ -711,6 +675,20 @@ export default function EncounterHubHomePage() {
           </div>
         </section>
       </main>
+
+      {/* Global Multi-Tenant Profile Drawer */}
+      <CatProfileDrawer
+        open={profileDrawerOpen}
+        mode="self"
+        session={session}
+        onSaveSession={(next) => {
+          saveSession(next);
+          fetchHub();
+        }}
+        onUpdateMyCat={updateCatOverride}
+        onClose={() => setProfileDrawerOpen(false)}
+        onSwitchEvent={(slug) => router.push(`/stage?event=${slug}`)}
+      />
     </div>
   );
 }

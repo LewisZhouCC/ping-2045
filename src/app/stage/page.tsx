@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import {
-  ArrowLeft,
   CalendarPlus,
   Clock,
   Loader2,
@@ -15,8 +14,10 @@ import {
 } from "lucide-react";
 import type { Appointment, Participant } from "@/lib/types";
 import { AgentPlayground, type VenueType } from "@/components/AgentPlayground";
-import { CatAvatar, type CatAccessory } from "@/components/CatAvatar";
+import { CatAvatar } from "@/components/CatAvatar";
 import { CatProfileDrawer } from "@/components/CatProfileDrawer";
+import { SiteHeader } from "@/components/SiteHeader";
+import { useMewtSession } from "@/lib/use-mewt-session";
 import { downloadHubEventIcs } from "@/lib/ics";
 
 const EVENT_PRESETS: Array<{
@@ -136,6 +137,7 @@ const EVENT_PRESETS: Array<{
 ];
 
 function StageContent() {
+  const { session, saveSession, updateCatOverride } = useMewtSession();
   const searchParams = useSearchParams();
   const initialSlug = searchParams.get("event") || "ship-it-sunday";
   const [selectedSlug, setSelectedSlug] = useState(
@@ -144,14 +146,12 @@ function StageContent() {
 
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [llmMode, setLlmMode] = useState<"live" | "mock">("mock");
   const [joinUrl, setJoinUrl] = useState("https://ping.lewiszhou.dev/event/ship-it-sunday");
-  const [myUserId, setMyUserId] = useState<string | null>(null);
-  const [selectedCat, setSelectedCat] = useState<Participant | null>(null);
-  const [myCatOverride, setMyCatOverride] = useState<{
-    coatIndex?: number;
-    accessory?: CatAccessory;
-  }>({});
+  const [drawerState, setDrawerState] = useState<{
+    open: boolean;
+    mode: "self" | "peer";
+    peer?: Participant | null;
+  }>({ open: false, mode: "self", peer: null });
 
   const [matching, setMatching] = useState(false);
   const [activeAppt, setActiveAppt] = useState<Appointment | null>(null);
@@ -166,7 +166,6 @@ function StageContent() {
       const data = await res.json();
       setParticipants(data.participants || []);
       setAppointments(data.appointments || []);
-      setLlmMode(data.llmMode || "mock");
       setActiveAppt((prev) => {
         if (!prev) return data.appointments?.[0] || null;
         return (data.appointments || []).find((a: Appointment) => a.id === prev.id) || prev;
@@ -179,28 +178,11 @@ function StageContent() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       setJoinUrl(`${window.location.origin}/event/ship-it-sunday`);
-      const savedId = localStorage.getItem("ping2045_user_id");
-      if (savedId) setMyUserId(savedId);
-      const savedLook = localStorage.getItem("mewt_my_cat_look");
-      if (savedLook) {
-        try {
-          setMyCatOverride(JSON.parse(savedLook));
-        } catch {
-          // ignore
-        }
-      }
     }
     fetchState();
     const timer = setInterval(fetchState, 2500);
     return () => clearInterval(timer);
   }, [fetchState]);
-
-  const handleUpdateMyCat = (next: { coatIndex?: number; accessory?: CatAccessory }) => {
-    setMyCatOverride(next);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("mewt_my_cat_look", JSON.stringify(next));
-    }
-  };
 
   useEffect(() => {
     if (!activeAppt) {
@@ -219,19 +201,21 @@ function StageContent() {
   }, [activeAppt, revealedTurns, cardRevealed]);
 
   const myCat =
-    (myUserId && participants.find((p) => p.id === myUserId)) ||
-    participants.find((p) => !p.isSeed) ||
-    participants[0] ||
+    (session?.participantId && participants.find((p) => p.id === session.participantId)) ||
     null;
 
   const handleTriggerMatch = async () => {
+    if (!session) {
+      setDrawerState({ open: true, mode: "self", peer: null });
+      return;
+    }
     setError(null);
     setMatching(true);
     try {
       const res = await fetch("/api/stage/match", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: myCat?.id }),
+        body: JSON.stringify({ userId: session.participantId }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -268,23 +252,14 @@ function StageContent() {
 
   return (
     <div className="min-h-screen bg-[#f7f8f9] text-[#131517]">
-      {/* Minimal Luma Header */}
-      <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-5">
-        <div className="flex items-center gap-4">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-sm text-[#5f6368] transition-colors duration-150 hover:text-[#131517]"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            返回本周相遇
-          </Link>
-          <span className="text-black/15">|</span>
-          <span className="text-base font-semibold tracking-tight text-[#131517]">
-            Mewt · 猫猫游乐场
-          </span>
-        </div>
+      {/* Identical Global SiteHeader across all pages */}
+      <SiteHeader
+        session={session}
+        onOpenMyProfile={() => setDrawerState({ open: true, mode: "self", peer: null })}
+      />
 
-        {/* Event Switcher Segmented Control */}
+      {/* Clean Venue Switcher Bar */}
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 pb-4 pt-1">
         <div className="inline-flex rounded-full bg-black/[0.04] p-1 text-sm">
           {EVENT_PRESETS.map((preset) => (
             <button
@@ -302,30 +277,17 @@ function StageContent() {
           ))}
         </div>
 
-        <div className="flex items-center gap-4 text-sm text-[#5f6368]">
-          {myCat && (
-            <button
-              type="button"
-              onClick={() => setSelectedCat(myCat)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-sm font-medium text-[#131517] ring-1 ring-black/[0.08] transition-colors hover:bg-black/[0.03]"
-            >
-              <CatAvatar seed={myCat.nickname} size={22} override={myCatOverride} />
-              我的猫猫与日程
-            </button>
-          )}
-          <span className="hidden sm:inline">{llmMode === "live" ? "实时推理" : "演示模式"}</span>
-          <button
-            type="button"
-            onClick={handleReset}
-            className="inline-flex items-center gap-1 text-[#8c9196] transition-colors duration-150 hover:text-[#131517]"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            重置
-          </button>
-        </div>
-      </header>
+        <button
+          type="button"
+          onClick={handleReset}
+          className="inline-flex items-center gap-1 text-xs text-[#8c9196] transition-colors duration-150 hover:text-[#131517]"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          重置场地
+        </button>
+      </div>
 
-      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-6 pb-16 pt-2 lg:grid-cols-12">
+      <main className="mx-auto grid max-w-5xl grid-cols-1 gap-6 px-6 pb-16 pt-2 lg:grid-cols-12">
         {/* Left 8 Columns: The 2D Cat Playground */}
         <section className="space-y-4 lg:col-span-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -341,7 +303,7 @@ function StageContent() {
             {activePreset.livePool && (
               <button
                 type="button"
-                disabled={matching || waitingCount < 1}
+                disabled={matching || (Boolean(session) && waitingCount < 1)}
                 onClick={handleTriggerMatch}
                 className="inline-flex items-center gap-2 rounded-full bg-[#131517] px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform duration-150 hover:bg-[#2a2e33] active:scale-[0.98] disabled:opacity-40"
               >
@@ -350,7 +312,9 @@ function StageContent() {
                 ) : (
                   <Sparkles className="h-4 w-4" />
                 )}
-                {myCat ? `让 ${myCat.nickname} 的猫猫去交朋友` : "让我的猫猫去交朋友"}
+                {session
+                  ? `让 ${session.nickname} 的猫猫去交朋友`
+                  : "先领养我的猫猫再交朋友"}
               </button>
             )}
           </div>
@@ -367,9 +331,16 @@ function StageContent() {
             revealedTurns={activePreset.livePool ? revealedTurns : 0}
             venueLabel={activePreset.venue}
             venueType={activePreset.venueType}
-            myUserId={myCat?.id || null}
-            myCatOverride={myCatOverride}
-            onSelectCat={(cat) => setSelectedCat(cat)}
+            myUserId={session?.participantId || null}
+            myCatOverride={session?.catOverride}
+            onSelectCat={(cat) => {
+              const isMe = Boolean(session && cat.id === session.participantId);
+              setDrawerState({
+                open: true,
+                mode: isMe ? "self" : "peer",
+                peer: isMe ? null : cat,
+              });
+            }}
           />
         </section>
 
@@ -508,13 +479,18 @@ function StageContent() {
         </aside>
       </main>
 
-      {/* Multi-Tenant Cat Profile, Customization & Schedule Drawer */}
+      {/* Multi-Tenant Cat Profile, Inline GitHub Binding & Schedule Drawer */}
       <CatProfileDrawer
-        participant={selectedCat}
-        isMe={Boolean(selectedCat && myCat && selectedCat.id === myCat.id)}
-        myCatOverride={myCatOverride}
-        onUpdateMyCat={handleUpdateMyCat}
-        onClose={() => setSelectedCat(null)}
+        open={drawerState.open}
+        mode={drawerState.mode}
+        session={session}
+        peerParticipant={drawerState.peer}
+        onSaveSession={(next) => {
+          saveSession(next);
+          fetchState();
+        }}
+        onUpdateMyCat={updateCatOverride}
+        onClose={() => setDrawerState((s) => ({ ...s, open: false }))}
         onSwitchEvent={(slug) => {
           if (EVENT_PRESETS.some((e) => e.slug === slug)) {
             setSelectedSlug(slug);

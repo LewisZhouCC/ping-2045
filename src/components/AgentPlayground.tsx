@@ -129,7 +129,7 @@ export function AgentPlayground({
           <div className="pointer-events-none absolute right-5 top-5 rounded-full bg-white/85 px-3 py-1 text-xs text-[#5f6368] ring-1 ring-black/[0.06]">
             Demo 演示区 · {venueLabel}
           </div>
-          <div className="pointer-events-none absolute bottom-5 left-5 rounded-full bg-white/85 px-3 py-1 text-xs text-[#5f6368] ring-1 ring-black/[0.06]">
+          <div className="pointer-events-none absolute bottom-12 left-5 rounded-full bg-white/85 px-3 py-1 text-xs text-[#5f6368] ring-1 ring-black/[0.06]">
             手冲续命吧台
           </div>
         </>
@@ -169,7 +169,7 @@ export function AgentPlayground({
           <div className="pointer-events-none absolute right-5 top-5 rounded-full bg-white/85 px-3 py-1 text-xs text-amber-900/70 ring-1 ring-amber-900/10">
             非虚构书墙 · {venueLabel}
           </div>
-          <div className="pointer-events-none absolute bottom-5 left-5 rounded-full bg-white/85 px-3 py-1 text-xs text-amber-900/70 ring-1 ring-amber-900/10">
+          <div className="pointer-events-none absolute bottom-12 left-5 rounded-full bg-white/85 px-3 py-1 text-xs text-amber-900/70 ring-1 ring-amber-900/10">
             靠窗慢读长桌
           </div>
         </>
