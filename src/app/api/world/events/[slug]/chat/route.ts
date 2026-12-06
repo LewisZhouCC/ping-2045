@@ -45,10 +45,20 @@ export async function POST(
       detail = (await getRoomDetailBySlug(slug, userId))!;
     }
 
-    // Sort candidates so REAL HUMAN players (!isSeed) ALWAYS come before demo seed cats!
+    // Identify Host cat (configured HOST_USER_ID or earliest real human in this room)
+    const configuredHostId = process.env.HOST_USER_ID?.trim() || "";
+    const realHumansInRoom = detail.cats.filter((c) => !c.isSeed);
+    const hostId =
+      (configuredHostId && detail.cats.some((c) => c.id === configuredHostId)
+        ? configuredHostId
+        : realHumansInRoom.slice().sort((a, b) => a.createdAt - b.createdAt)[0]?.id) || "";
+
+    // Sort candidates: Host first, then other REAL HUMAN players (!isSeed), then demo seed cats!
     const candidates = detail.cats
       .filter((c) => c.id !== userId)
       .sort((a, b) => {
+        if (a.id === hostId) return -1;
+        if (b.id === hostId) return 1;
         if (a.isSeed !== b.isSeed) return a.isSeed ? 1 : -1;
         return b.lastSeenAt - a.lastSeenAt;
       });
@@ -56,7 +66,7 @@ export async function POST(
       return NextResponse.json({ error: "房间里暂时还没有其他猫猫" }, { status: 400 });
     }
 
-    // Pick exact targetPeerId chosen by client Agent / user; otherwise pick unchatted real human first!
+    // Pick exact targetPeerId chosen by client Agent / user; otherwise pick unchatted Host -> unchatted real human -> seed!
     let peer = targetPeerId ? candidates.find((c) => c.id === targetPeerId) : undefined;
     if (!peer) {
       const chattedPeerIds = new Set(
@@ -65,6 +75,7 @@ export async function POST(
           .map((e) => (e.userA.id === userId ? e.userB.id : e.userA.id))
       );
       peer =
+        candidates.find((c) => c.id === hostId && !chattedPeerIds.has(c.id)) ||
         candidates.find((c) => !c.isSeed && !chattedPeerIds.has(c.id)) ||
         candidates.find((c) => !chattedPeerIds.has(c.id)) ||
         candidates[0];

@@ -69,7 +69,8 @@ async function callJsonLlm<T>(
       body: JSON.stringify({
         model,
         temperature: 0.75,
-        max_tokens: 480,
+        max_tokens: 1600,
+        reasoning: { effort: "low" },
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: systemPrompt },
