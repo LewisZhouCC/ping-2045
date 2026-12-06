@@ -201,8 +201,8 @@ export default function NeighborhoodMapPage() {
             <h1 className="text-3xl font-semibold tracking-[-0.03em] text-[#131517] sm:text-4xl">
               漕河泾 · 徐汇 本周猫猫街区
             </h1>
-            <p className="mt-1.5 max-w-xl text-base text-[#5f6368]">
-              不刷列表。让你的数字猫猫先走进真实的活动房间里探路交友，推开门时你只是去接猫放学。
+            <p className="mt-1.5 max-w-2xl text-base text-[#5f6368]">
+              汇聚 Luma、趣运动与社区里的真实活动。不造新活动平台，只让你的数字猫猫先走进每个房间替你聊熟交友，推开门时你只是去接猫放学。
             </p>
           </div>
 
