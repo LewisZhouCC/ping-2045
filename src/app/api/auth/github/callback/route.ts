@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   buildSessionCookieHeader,
+  getGitHubOAuthCredentials,
   parseCookieHeader,
   signSessionToken,
 } from "@/lib/auth";
@@ -38,8 +39,7 @@ export async function GET(req: Request) {
     return NextResponse.redirect(new URL(`${returnTo}?auth_error=invalid_state`, url.origin));
   }
 
-  const clientId = process.env.GITHUB_CLIENT_ID?.trim();
-  const clientSecret = process.env.GITHUB_CLIENT_SECRET?.trim();
+  const { clientId, clientSecret } = getGitHubOAuthCredentials();
   if (!clientId || !clientSecret) {
     return NextResponse.redirect(
       new URL(`${returnTo}?auth_error=oauth_not_configured`, url.origin)

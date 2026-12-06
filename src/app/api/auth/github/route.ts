@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import { getGitHubOAuthCredentials } from "@/lib/auth";
 
 export async function GET(req: Request) {
-  const clientId = process.env.GITHUB_CLIENT_ID?.trim();
+  const { clientId } = getGitHubOAuthCredentials();
   const url = new URL(req.url);
   const returnTo = url.searchParams.get("returnTo") || "/";
   const safeReturnTo = returnTo.startsWith("/") ? returnTo : "/";

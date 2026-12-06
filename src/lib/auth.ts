@@ -1,17 +1,32 @@
 const SESSION_COOKIE = "mewt_session";
 
+export function getGitHubOAuthCredentials(): {
+  clientId: string;
+  clientSecret: string;
+} {
+  const clientId =
+    process.env.GITHUB_CLIENT_ID_MEWT?.trim() ||
+    process.env.GITHUB_CLIENT_ID?.trim() ||
+    "";
+  const clientSecret =
+    process.env.GITHUB_CLIENT_SECRET_MEWT?.trim() ||
+    process.env.GITHUB_CLIENT_SECRET?.trim() ||
+    "";
+  return { clientId, clientSecret };
+}
+
 function getSigningSecret(): string {
+  const { clientSecret } = getGitHubOAuthCredentials();
   return (
     process.env.AUTH_SECRET?.trim() ||
-    process.env.GITHUB_CLIENT_SECRET?.trim() ||
+    clientSecret ||
     "mewt-dev-fallback-secret-change-in-prod"
   );
 }
 
 export function isGitHubOAuthConfigured(): boolean {
-  return Boolean(
-    process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim()
-  );
+  const { clientId, clientSecret } = getGitHubOAuthCredentials();
+  return Boolean(clientId && clientSecret);
 }
 
 async function hmacHex(message: string, secret: string): Promise<string> {
