@@ -41,9 +41,16 @@ export async function fetchUrlContext(url?: string): Promise<string> {
   }
 }
 
-async function callJsonLlm<T>(systemPrompt: string, userPrompt: string): Promise<T | null> {
+async function callJsonLlm<T>(
+  systemPrompt: string,
+  userPrompt: string,
+  timeoutMs = 7500
+): Promise<T | null> {
   const { apiKey, baseUrl, model } = getLlmConfig();
   if (!apiKey) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(`${baseUrl}/chat/completions`, {
@@ -52,9 +59,11 @@ async function callJsonLlm<T>(systemPrompt: string, userPrompt: string): Promise
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
+      signal: controller.signal,
       body: JSON.stringify({
         model,
         temperature: 0.75,
+        max_tokens: 480,
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: systemPrompt },
@@ -76,8 +85,10 @@ async function callJsonLlm<T>(systemPrompt: string, userPrompt: string): Promise
     const cleaned = content.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
     return JSON.parse(cleaned) as T;
   } catch (err) {
-    console.error("[llm] call failed:", err);
+    console.error("[llm] call failed or timed out:", err);
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
