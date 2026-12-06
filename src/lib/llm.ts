@@ -5,7 +5,7 @@ function getLlmConfig() {
   return {
     apiKey: process.env.SSY_LLM_API_TOKEN?.trim() || process.env.LLM_API_KEY?.trim() || "",
     baseUrl: (process.env.LLM_BASE_URL?.trim() || "https://router.shengsuanyun.com/api/v1").replace(/\/$/, ""),
-    model: process.env.LLM_MODEL?.trim() || "deepseek/deepseek-v4-flash",
+    model: process.env.LLM_MODEL?.trim() || "google/gemini-4-hydrogen",
   };
 }
 
