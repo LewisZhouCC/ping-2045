@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   buildSessionCookieHeader,
+  getAuthenticatedUserId,
   getGitHubOAuthCredentials,
   parseCookieHeader,
   signSessionToken,
@@ -113,7 +114,13 @@ export async function GET(req: Request) {
       repoSummary
     );
 
-    const userId = `usr_gh_${user.login.toLowerCase()}`;
+    // If the user already has a standalone cat session in this browser (e.g. created via Agent claimUrl),
+    // upgrade that cat in-place with GitHub profile & repos so attendances/encounters/spotTrait stay intact!
+    const existingSessionUid = await getAuthenticatedUserId(req);
+    const userId =
+      existingSessionUid && !existingSessionUid.startsWith("usr_gh_")
+        ? existingSessionUid
+        : `usr_gh_${user.login.toLowerCase()}`;
     await upsertWorldUser({
       id: userId,
       nickname: displayName,

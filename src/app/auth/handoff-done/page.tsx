@@ -84,7 +84,7 @@ function HandoffDoneContent() {
             <span>请关闭此标签页，切回你的 Agent 继续</span>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-[#5f6368]">
-            你的 WorkBuddy / Cursor / Claude Code 会自动感知授权结果（或直接切回去回复一声「好了」），并继续派猫入场物色同频伙伴。
+            切回你的 WorkBuddy / Cursor / Claude Code 回复一句「好了」，Agent 就会立刻继续派猫入场物色同频伙伴。
           </p>
         </div>
 
