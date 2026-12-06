@@ -25,6 +25,7 @@ export function GitHubMark({ className = "h-4 w-4" }: { className?: string }) {
 export function SiteHeader({ me, onOpenMyProfile }: SiteHeaderProps) {
   const pathname = usePathname();
   const isMap = pathname === "/";
+  const isAbout = pathname === "/about";
   const oauthHref = `/api/auth/github?returnTo=${encodeURIComponent(pathname || "/")}`;
 
   return (
@@ -48,6 +49,14 @@ export function SiteHeader({ me, onOpenMyProfile }: SiteHeaderProps) {
           }`}
         >
           街区地图
+        </Link>
+        <Link
+          href="/about"
+          className={`hidden transition-colors duration-150 sm:inline ${
+            isAbout ? "font-semibold text-[#131517]" : "text-[#5f6368] hover:text-[#131517]"
+          }`}
+        >
+          产品故事
         </Link>
         <Link
           href="/skill.md"
