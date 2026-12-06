@@ -124,13 +124,24 @@ export async function GET(req: Request) {
       fingerprint,
     });
 
-    if (handoff && /^[A-Za-z0-9_-]{8,64}$/.test(handoff)) {
+    const hasValidHandoff = Boolean(handoff && /^[A-Za-z0-9_-]{8,64}$/.test(handoff));
+    if (hasValidHandoff) {
       await saveAuthHandoff(handoff, userId);
     }
 
-    // 4. Issue signed HttpOnly session cookie & redirect back
+    // 4. Issue signed HttpOnly session cookie
+    // If initiated by a local CLI/Personal Agent (handoff), land on the clean receipt page
+    // telling the user to return to their Agent instead of hijacking them into the web app!
     const signed = await signSessionToken(userId);
-    const res = NextResponse.redirect(new URL(returnTo, url.origin));
+    const redirectTarget = hasValidHandoff
+      ? new URL(
+          `/auth/handoff-done?nickname=${encodeURIComponent(
+            displayName
+          )}&returnTo=${encodeURIComponent(returnTo)}`,
+          url.origin
+        )
+      : new URL(returnTo, url.origin);
+    const res = NextResponse.redirect(redirectTarget);
     res.headers.append("Set-Cookie", buildSessionCookieHeader(signed, isSecure));
     res.headers.append(
       "Set-Cookie",
