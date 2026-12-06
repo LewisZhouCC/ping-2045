@@ -14,14 +14,16 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { Appointment, Participant } from "@/lib/types";
-import { AgentPlayground } from "@/components/AgentPlayground";
-import { CatAvatar } from "@/components/CatAvatar";
+import { AgentPlayground, type VenueType } from "@/components/AgentPlayground";
+import { CatAvatar, type CatAccessory } from "@/components/CatAvatar";
+import { CatProfileDrawer } from "@/components/CatProfileDrawer";
 import { downloadHubEventIcs } from "@/lib/ics";
 
 const EVENT_PRESETS: Array<{
   slug: string;
   title: string;
   venue: string;
+  venueType: VenueType;
   livePool: boolean;
   cats: Participant[];
 }> = [
@@ -29,6 +31,7 @@ const EVENT_PRESETS: Array<{
     slug: "ship-it-sunday",
     title: "Ship it Sunday · 漕河泾压轴场",
     venue: "漕河泾 AI Hacker House",
+    venueType: "hackathon",
     livePool: true,
     cats: [] as Participant[],
   },
@@ -36,6 +39,7 @@ const EVENT_PRESETS: Array<{
     slug: "caohejing-badminton",
     title: "漕河泾羽毛球中级双打局",
     venue: "漕河泾体育中心 4 号场",
+    venueType: "sports",
     livePool: false,
     cats: [
       {
@@ -68,12 +72,33 @@ const EVENT_PRESETS: Array<{
         isSeed: true,
         createdAt: 3,
       },
+      {
+        id: "b-4",
+        nickname: "小柚",
+        appearance: "围巾 运动",
+        rawBio: "前端工程师，混双网前封网爱好者",
+        fingerprint: { tags: ["网前封网", "快乐养生球", "徐汇"], vibe: "开朗", hiddenHook: "最怕遇上打球骂队友的卷王" },
+        status: "waiting",
+        isSeed: true,
+        createdAt: 4,
+      },
+      {
+        id: "b-5",
+        nickname: "Leo",
+        appearance: "眼镜 羽毛球",
+        rawBio: "架构师，每周四雷打不动打羽毛球",
+        fingerprint: { tags: ["周四固定局", "高远球", "不加班"], vibe: "自律", hiddenHook: "打完两小时刚好清空大脑" },
+        status: "waiting",
+        isSeed: true,
+        createdAt: 5,
+      },
     ],
   },
   {
     slug: "xuhui-coffee-salon",
     title: "独立咖啡馆 · 非虚构共读夜",
     venue: "徐汇襄阳南路 · 默白咖啡",
+    venueType: "salon",
     livePool: false,
     cats: [
       {
@@ -122,6 +147,11 @@ function StageContent() {
   const [llmMode, setLlmMode] = useState<"live" | "mock">("mock");
   const [joinUrl, setJoinUrl] = useState("https://ping.lewiszhou.dev/event/ship-it-sunday");
   const [myUserId, setMyUserId] = useState<string | null>(null);
+  const [selectedCat, setSelectedCat] = useState<Participant | null>(null);
+  const [myCatOverride, setMyCatOverride] = useState<{
+    coatIndex?: number;
+    accessory?: CatAccessory;
+  }>({});
 
   const [matching, setMatching] = useState(false);
   const [activeAppt, setActiveAppt] = useState<Appointment | null>(null);
@@ -151,11 +181,26 @@ function StageContent() {
       setJoinUrl(`${window.location.origin}/event/ship-it-sunday`);
       const savedId = localStorage.getItem("ping2045_user_id");
       if (savedId) setMyUserId(savedId);
+      const savedLook = localStorage.getItem("mewt_my_cat_look");
+      if (savedLook) {
+        try {
+          setMyCatOverride(JSON.parse(savedLook));
+        } catch {
+          // ignore
+        }
+      }
     }
     fetchState();
     const timer = setInterval(fetchState, 2500);
     return () => clearInterval(timer);
   }, [fetchState]);
+
+  const handleUpdateMyCat = (next: { coatIndex?: number; accessory?: CatAccessory }) => {
+    setMyCatOverride(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("mewt_my_cat_look", JSON.stringify(next));
+    }
+  };
 
   useEffect(() => {
     if (!activeAppt) {
@@ -258,7 +303,17 @@ function StageContent() {
         </div>
 
         <div className="flex items-center gap-4 text-sm text-[#5f6368]">
-          <span>{llmMode === "live" ? "实时推理" : "演示模式"}</span>
+          {myCat && (
+            <button
+              type="button"
+              onClick={() => setSelectedCat(myCat)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-sm font-medium text-[#131517] ring-1 ring-black/[0.08] transition-colors hover:bg-black/[0.03]"
+            >
+              <CatAvatar seed={myCat.nickname} size={22} override={myCatOverride} />
+              我的猫猫与日程
+            </button>
+          )}
+          <span className="hidden sm:inline">{llmMode === "live" ? "实时推理" : "演示模式"}</span>
           <button
             type="button"
             onClick={handleReset}
@@ -311,7 +366,10 @@ function StageContent() {
             activeAppt={activePreset.livePool ? activeAppt : null}
             revealedTurns={activePreset.livePool ? revealedTurns : 0}
             venueLabel={activePreset.venue}
+            venueType={activePreset.venueType}
             myUserId={myCat?.id || null}
+            myCatOverride={myCatOverride}
+            onSelectCat={(cat) => setSelectedCat(cat)}
           />
         </section>
 
@@ -449,6 +507,21 @@ function StageContent() {
           )}
         </aside>
       </main>
+
+      {/* Multi-Tenant Cat Profile, Customization & Schedule Drawer */}
+      <CatProfileDrawer
+        participant={selectedCat}
+        isMe={Boolean(selectedCat && myCat && selectedCat.id === myCat.id)}
+        myCatOverride={myCatOverride}
+        onUpdateMyCat={handleUpdateMyCat}
+        onClose={() => setSelectedCat(null)}
+        onSwitchEvent={(slug) => {
+          if (EVENT_PRESETS.some((e) => e.slug === slug)) {
+            setSelectedSlug(slug);
+          }
+        }}
+        onChatWithPeer={activePreset.livePool ? handleTriggerMatch : undefined}
+      />
     </div>
   );
 }
