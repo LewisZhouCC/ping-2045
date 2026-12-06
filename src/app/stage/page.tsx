@@ -244,7 +244,7 @@ function StageContent() {
         </div>
 
         <div className="flex items-center gap-4 text-sm text-[#5f6368]">
-          <span>{llmMode === "live" ? "胜算云实时推理" : "演示模式"}</span>
+          <span>{llmMode === "live" ? "实时推理" : "演示模式"}</span>
           <button
             type="button"
             onClick={handleReset}
@@ -369,7 +369,7 @@ function StageContent() {
               <p className="mt-1.5 text-sm leading-relaxed text-[#5f6368]">
                 {activePreset.livePool
                   ? "两只猫猫会走到场地中央聊出非显性共鸣，并直接生成确定性赴约卡。"
-                  : "切换到 Ship it Sunday 可以现场实时触发胜算云双 Agent 碰瓷。"}
+                  : "切换到 Ship it Sunday 可以现场实时触发猫猫预社交碰瓷。"}
               </p>
             </div>
           )}
