@@ -1,25 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Appointment, Participant } from "@/lib/types";
+import type { VenueType, WorldEncounter, WorldUser } from "@/lib/world-types";
 import {
   CatAvatar,
   deriveCatStyle,
-  type CatAccessory,
   type SceneProp,
 } from "@/components/CatAvatar";
 
-export type VenueType = "hackathon" | "sports" | "salon";
-
 interface AgentPlaygroundProps {
-  participants: Participant[];
-  activeAppt: Appointment | null;
-  revealedTurns: number;
+  cats: WorldUser[];
+  venueType: VenueType;
   venueLabel?: string;
-  venueType?: VenueType;
   myUserId?: string | null;
-  myCatOverride?: { coatIndex?: number; accessory?: CatAccessory };
-  onSelectCat?: (participant: Participant) => void;
+  activeEncounter?: WorldEncounter | null;
+  revealedTurns?: number;
+  compact?: boolean;
+  onSelectCat?: (cat: WorldUser) => void;
 }
 
 interface Coord {
@@ -28,26 +25,25 @@ interface Coord {
 }
 
 function deterministicCoord(id: string, salt: number, venueType: VenueType, idx: number): Coord {
-  // For badminton court, place cats naturally on left and right sides of the net!
   if (venueType === "sports") {
     const isLeftCourt = idx % 2 === 0;
     const baseSlots: Coord[] = isLeftCourt
       ? [
-          { x: 24, y: 34 },
-          { x: 34, y: 66 },
-          { x: 18, y: 54 },
+          { x: 25, y: 35 },
+          { x: 34, y: 65 },
+          { x: 18, y: 52 },
         ]
       : [
-          { x: 76, y: 34 },
-          { x: 66, y: 66 },
-          { x: 82, y: 54 },
+          { x: 75, y: 35 },
+          { x: 66, y: 65 },
+          { x: 82, y: 52 },
         ];
     const slot = baseSlots[Math.floor(idx / 2) % baseSlots.length];
-    const jitterX = ((salt + idx) % 3 - 1) * 3.5;
-    const jitterY = ((salt * 2 + idx) % 3 - 1) * 4;
+    const jitterX = (((salt + idx) % 3) - 1) * 3.2;
+    const jitterY = (((salt * 2 + idx) % 3) - 1) * 3.8;
     return {
-      x: Math.max(12, Math.min(88, slot.x + jitterX)),
-      y: Math.max(20, Math.min(80, slot.y + jitterY)),
+      x: Math.max(14, Math.min(86, slot.x + jitterX)),
+      y: Math.max(22, Math.min(78, slot.y + jitterY)),
     };
   }
 
@@ -57,27 +53,26 @@ function deterministicCoord(id: string, salt: number, venueType: VenueType, idx:
     h = Math.imul(h, 16777619);
   }
   const u1 = ((h >>> 0) % 1000) / 1000;
-  const u2 = (((h >>> 11) ^ h) >>> 0) % 1000 / 1000;
+  const u2 = ((((h >>> 11) ^ h) >>> 0) % 1000) / 1000;
   return {
-    x: 15 + u1 * 70,
-    y: 22 + u2 * 56,
+    x: 16 + u1 * 68,
+    y: 24 + u2 * 52,
   };
 }
 
 export function AgentPlayground({
-  participants,
-  activeAppt,
-  revealedTurns,
-  venueLabel = "漕河泾 AI Hacker House",
-  venueType = "hackathon",
+  cats,
+  venueType,
+  venueLabel = "",
   myUserId = null,
-  myCatOverride,
+  activeEncounter = null,
+  revealedTurns = 0,
+  compact = false,
   onSelectCat,
 }: AgentPlaygroundProps) {
   const [tick, setTick] = useState(0);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  // Pause all cat movement immediately whenever user hovers any cat so clicking is effortless
   useEffect(() => {
     if (hoveredId) return;
     const timer = setInterval(() => {
@@ -86,12 +81,12 @@ export function AgentPlayground({
     return () => clearInterval(timer);
   }, [hoveredId]);
 
-  const activeAId = activeAppt?.userAId;
-  const activeBId = activeAppt?.userBId;
+  const activeAId = activeEncounter?.userA.id;
+  const activeBId = activeEncounter?.userB.id;
 
   const latestTurn =
-    activeAppt && revealedTurns > 0
-      ? activeAppt.dialogue[Math.min(revealedTurns - 1, activeAppt.dialogue.length - 1)]
+    activeEncounter && revealedTurns > 0
+      ? activeEncounter.dialogue[Math.min(revealedTurns - 1, activeEncounter.dialogue.length - 1)]
       : null;
 
   const sceneProp: SceneProp =
@@ -99,86 +94,128 @@ export function AgentPlayground({
       ? "laptop"
       : venueType === "sports"
       ? "racket"
-      : "book";
+      : venueType === "salon"
+      ? "book"
+      : "street_camera";
 
   const surfaceStyle =
     venueType === "sports"
-      ? { backgroundColor: "#edf7f2" }
+      ? { backgroundColor: "#ecf7f1" }
       : venueType === "salon"
-      ? { backgroundColor: "#faf6f0" }
+      ? { backgroundColor: "#faf5ee" }
+      : venueType === "photo"
+      ? { backgroundColor: "#f4f5f0" }
       : {
           backgroundColor: "#fcfcfd",
-          backgroundImage: "radial-gradient(rgba(19, 21, 23, 0.065) 1px, transparent 1px)",
-          backgroundSize: "24px 24px",
+          backgroundImage: "radial-gradient(rgba(19, 21, 23, 0.06) 1px, transparent 1px)",
+          backgroundSize: compact ? "18px 18px" : "24px 24px",
         };
 
   return (
     <div
-      className="relative h-[520px] w-full overflow-hidden rounded-3xl ring-1 ring-black/[0.06] shadow-[0_1px_3px_rgba(19,21,23,0.04),0_12px_32px_-16px_rgba(19,21,23,0.08)]"
+      className={`relative w-full overflow-hidden ${
+        compact
+          ? "h-56 rounded-2xl ring-1 ring-black/[0.05]"
+          : "h-[520px] rounded-3xl ring-1 ring-black/[0.06] shadow-[0_1px_3px_rgba(19,21,23,0.04),0_12px_32px_-16px_rgba(19,21,23,0.08)]"
+      }`}
       style={surfaceStyle}
     >
-      {/* THEMED VENUE FLOORPLAN BACKDROPS */}
+      {/* THEMED ARCHITECTURAL BACKDROPS */}
       {venueType === "hackathon" && (
         <>
-          {/* Long collaborative coding desks */}
-          <div className="pointer-events-none absolute left-[12%] top-[22%] h-14 w-[32%] rounded-2xl border border-black/[0.07] bg-amber-50/70" />
-          <div className="pointer-events-none absolute right-[12%] bottom-[22%] h-14 w-[32%] rounded-2xl border border-black/[0.07] bg-amber-50/70" />
-          <div className="pointer-events-none absolute left-5 top-5 rounded-full bg-white/85 px-3 py-1 text-xs text-[#5f6368] ring-1 ring-black/[0.06]">
-            Coding 协作长桌
-          </div>
-          <div className="pointer-events-none absolute right-5 top-5 rounded-full bg-white/85 px-3 py-1 text-xs text-[#5f6368] ring-1 ring-black/[0.06]">
-            Demo 演示区 · {venueLabel}
-          </div>
-          <div className="pointer-events-none absolute bottom-12 left-5 rounded-full bg-white/85 px-3 py-1 text-xs text-[#5f6368] ring-1 ring-black/[0.06]">
-            手冲续命吧台
-          </div>
+          <div className="pointer-events-none absolute left-[12%] top-[22%] h-12 w-[32%] rounded-2xl border border-black/[0.07] bg-amber-50/75" />
+          <div className="pointer-events-none absolute bottom-[24%] right-[12%] h-12 w-[32%] rounded-2xl border border-black/[0.07] bg-amber-50/75" />
+          {!compact && (
+            <>
+              <div className="pointer-events-none absolute left-5 top-5 rounded-full bg-white/85 px-3 py-1 text-xs text-[#5f6368] ring-1 ring-black/[0.06]">
+                Coding 协作长桌
+              </div>
+              <div className="pointer-events-none absolute right-5 top-5 rounded-full bg-white/85 px-3 py-1 text-xs text-[#5f6368] ring-1 ring-black/[0.06]">
+                Demo 演示区 · {venueLabel}
+              </div>
+              <div className="pointer-events-none absolute bottom-12 left-5 rounded-full bg-white/85 px-3 py-1 text-xs text-[#5f6368] ring-1 ring-black/[0.06]">
+                咖啡能量吧台
+              </div>
+            </>
+          )}
         </>
       )}
 
       {venueType === "sports" && (
         <>
-          {/* Crisp minimalist badminton court lines */}
-          <div className="pointer-events-none absolute inset-8 rounded-2xl border-2 border-emerald-700/25">
-            {/* Inner doubles sideline */}
-            <div className="absolute inset-x-0 inset-y-4 border-y border-emerald-700/20" />
-            {/* Short service lines */}
-            <div className="absolute inset-y-0 left-[38%] border-l border-emerald-700/20" />
-            <div className="absolute inset-y-0 right-[38%] border-r border-emerald-700/20" />
-            {/* Center service lines */}
-            <div className="absolute left-0 top-1/2 w-[38%] border-t border-emerald-700/20" />
-            <div className="absolute right-0 top-1/2 w-[38%] border-t border-emerald-700/20" />
-            {/* Center Net */}
-            <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 border-l-2 border-dashed border-emerald-900/45" />
+          <div
+            className={`pointer-events-none absolute rounded-xl border-2 border-emerald-700/25 ${
+              compact ? "inset-4" : "inset-8 rounded-2xl"
+            }`}
+          >
+            <div className="absolute inset-x-0 inset-y-3 border-y border-emerald-700/18" />
+            <div className="absolute inset-y-0 left-[38%] border-l border-emerald-700/18" />
+            <div className="absolute inset-y-0 right-[38%] border-r border-emerald-700/18" />
+            <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 border-l-2 border-dashed border-emerald-900/40" />
           </div>
-          <div className="pointer-events-none absolute left-5 top-4 rounded-full bg-white/90 px-3 py-1 text-xs text-emerald-900/75 ring-1 ring-emerald-900/10">
-            左半场 · 4 号球场
-          </div>
-          <div className="pointer-events-none absolute right-5 top-4 rounded-full bg-white/90 px-3 py-1 text-xs text-emerald-900/75 ring-1 ring-emerald-900/10">
-            右半场 · {venueLabel}
-          </div>
+          {!compact && (
+            <>
+              <div className="pointer-events-none absolute left-5 top-4 rounded-full bg-white/90 px-3 py-1 text-xs text-emerald-900/75 ring-1 ring-emerald-900/10">
+                左半场 · 双打区
+              </div>
+              <div className="pointer-events-none absolute right-5 top-4 rounded-full bg-white/90 px-3 py-1 text-xs text-emerald-900/75 ring-1 ring-emerald-900/10">
+                右半场 · {venueLabel}
+              </div>
+            </>
+          )}
         </>
       )}
 
       {venueType === "salon" && (
         <>
-          {/* Warm independent cafe wooden tables & bookshelf */}
-          <div className="pointer-events-none absolute left-1/2 top-1/2 h-36 w-64 -translate-x-1/2 -translate-y-1/2 rounded-[36px] border border-amber-900/12 bg-[#f3eadf]/80" />
-          <div className="pointer-events-none absolute left-5 top-5 rounded-full bg-white/85 px-3 py-1 text-xs text-amber-900/70 ring-1 ring-amber-900/10">
-            手冲咖啡吧
-          </div>
-          <div className="pointer-events-none absolute right-5 top-5 rounded-full bg-white/85 px-3 py-1 text-xs text-amber-900/70 ring-1 ring-amber-900/10">
-            非虚构书墙 · {venueLabel}
-          </div>
-          <div className="pointer-events-none absolute bottom-12 left-5 rounded-full bg-white/85 px-3 py-1 text-xs text-amber-900/70 ring-1 ring-amber-900/10">
-            靠窗慢读长桌
-          </div>
+          <div
+            className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-[32px] border border-amber-900/12 bg-[#f2e8dc]/85 ${
+              compact ? "h-20 w-40" : "h-36 w-64"
+            }`}
+          />
+          {!compact && (
+            <>
+              <div className="pointer-events-none absolute left-5 top-5 rounded-full bg-white/85 px-3 py-1 text-xs text-amber-900/70 ring-1 ring-amber-900/10">
+                手冲咖啡吧
+              </div>
+              <div className="pointer-events-none absolute right-5 top-5 rounded-full bg-white/85 px-3 py-1 text-xs text-amber-900/70 ring-1 ring-amber-900/10">
+                非虚构书墙 · {venueLabel}
+              </div>
+              <div className="pointer-events-none absolute bottom-12 left-5 rounded-full bg-white/85 px-3 py-1 text-xs text-amber-900/70 ring-1 ring-amber-900/10">
+                靠窗慢读长桌
+              </div>
+            </>
+          )}
         </>
       )}
 
-      {/* Central Warm Highlight Rug when two cats are chatting */}
-      {activeAppt && (
+      {venueType === "photo" && (
         <>
-          <div className="pointer-events-none absolute left-1/2 top-1/2 h-52 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-100/75 ring-1 ring-amber-300/60 transition-all duration-500" />
+          {/* Minimalist street crosswalk & dappled tree canopy circles */}
+          <div className="pointer-events-none absolute inset-x-10 top-1/2 flex -translate-y-1/2 justify-center gap-3 opacity-35">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="h-16 w-4 rounded-xs bg-white" />
+            ))}
+          </div>
+          <div className="pointer-events-none absolute -right-6 -top-6 h-32 w-32 rounded-full bg-lime-700/10" />
+          <div className="pointer-events-none absolute -bottom-8 left-8 h-28 w-28 rounded-full bg-lime-700/10" />
+          {!compact && (
+            <>
+              <div className="pointer-events-none absolute left-5 top-5 rounded-full bg-white/85 px-3 py-1 text-xs text-stone-600 ring-1 ring-black/[0.06]">
+                梧桐树影街角
+              </div>
+              <div className="pointer-events-none absolute right-5 top-5 rounded-full bg-white/85 px-3 py-1 text-xs text-stone-600 ring-1 ring-black/[0.06]">
+                {venueLabel}
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      {/* Spotlight Rug when two cats are chatting in full playground */}
+      {!compact && activeEncounter && (
+        <>
+          <div className="pointer-events-none absolute left-1/2 top-1/2 h-52 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-100/75 ring-1 ring-amber-300/60" />
           <svg
             className="pointer-events-none absolute inset-0 h-full w-full"
             viewBox="0 0 100 100"
@@ -196,28 +233,21 @@ export function AgentPlayground({
         </>
       )}
 
-      {/* Cat Agents */}
-      {participants.map((p, idx) => {
-        const isA = p.id === activeAId;
-        const isB = p.id === activeBId;
+      {/* Cats inside the room */}
+      {cats.map((cat, idx) => {
+        const isA = !compact && cat.id === activeAId;
+        const isB = !compact && cat.id === activeBId;
         const isSpotlight = isA || isB;
-        const isMe = p.id === myUserId;
-        const isHovered = hoveredId === p.id;
+        const isMe = Boolean(myUserId && cat.id === myUserId);
+        const isHovered = !compact && hoveredId === cat.id;
 
         let pos: Coord;
-        if (isA) {
-          pos = { x: 34, y: 55 };
-        } else if (isB) {
-          pos = { x: 66, y: 55 };
-        } else {
-          pos = deterministicCoord(p.id, tick, venueType, idx);
-        }
+        if (isA) pos = { x: 34, y: 55 };
+        else if (isB) pos = { x: 66, y: 55 };
+        else pos = deterministicCoord(cat.id, tick, venueType, idx);
 
-        const catStyle = deriveCatStyle(
-          p.nickname,
-          `${p.appearance} ${p.fingerprint.tags.join(" ")}`,
-          isMe ? myCatOverride : undefined
-        );
+        const traits = cat.fingerprint.tags.join(" ");
+        const catStyle = deriveCatStyle(cat.nickname, traits, cat.catConfig);
 
         const isSpeakingNow =
           latestTurn &&
@@ -226,10 +256,17 @@ export function AgentPlayground({
 
         return (
           <div
-            key={p.id}
-            onMouseEnter={() => setHoveredId(p.id)}
-            onMouseLeave={() => setHoveredId(null)}
-            onClick={() => onSelectCat?.(p)}
+            key={cat.id}
+            onMouseEnter={compact ? undefined : () => setHoveredId(cat.id)}
+            onMouseLeave={compact ? undefined : () => setHoveredId(null)}
+            onClick={
+              compact
+                ? undefined
+                : (e) => {
+                    e.stopPropagation();
+                    onSelectCat?.(cat);
+                  }
+            }
             style={{
               left: `${pos.x}%`,
               top: `${pos.y}%`,
@@ -237,84 +274,87 @@ export function AgentPlayground({
               transition:
                 "left 1400ms cubic-bezier(0.22, 1, 0.36, 1), top 1400ms cubic-bezier(0.22, 1, 0.36, 1), opacity 250ms ease",
             }}
-            className={`group absolute flex cursor-pointer flex-col items-center ${
+            className={`absolute flex flex-col items-center ${
+              compact ? "pointer-events-none" : "cursor-pointer"
+            } ${
               isHovered
                 ? "z-30"
-                : isSpotlight
+                : isSpotlight || isMe
                 ? "z-20"
-                : activeAppt
+                : !compact && activeEncounter
                 ? "z-10 opacity-45 hover:opacity-100"
                 : "z-10 opacity-100"
             }`}
           >
-            {/* Hover Quick Profile Popover (Freezes entire playground for easy click) */}
+            {/* Hover Quick Card in Full Mode */}
             {isHovered && (
               <div className="mb-2 w-60 rounded-2xl bg-white p-3.5 text-left shadow-[0_12px_36px_-8px_rgba(19,21,23,0.2)] ring-1 ring-black/[0.08]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-[#131517]">
-                    {p.nickname}
-                    {isMe ? "（我的猫猫）" : ""}
+                    {cat.nickname}
+                    {isMe ? "（我）" : ""}
                   </span>
                   <span className="text-[11px] text-[#8c9196]">{catStyle.coatName}</span>
                 </div>
                 <p className="mt-1 text-xs text-[#5f6368]">
-                  {p.fingerprint.tags.join(" · ")}
+                  {cat.fingerprint.tags.join(" · ")}
                 </p>
                 <div className="mt-2 text-[11px] font-medium text-amber-700">
-                  点击查看主页、信息源与 TA 的日程 →
+                  {isMe ? "点击装扮我的猫猫 / 管理信息源 →" : "点击看 TA 去了哪几个房间 / 搭话 →"}
                 </div>
               </div>
             )}
 
-            {/* Speech Bubble when actively chatting */}
-            {!isHovered && isSpeakingNow && latestTurn && (
+            {/* Speech Bubble */}
+            {!compact && !isHovered && isSpeakingNow && latestTurn && (
               <div className="mb-2.5 w-60 rounded-2xl bg-white px-4 py-2.5 text-xs leading-relaxed text-[#131517] shadow-[0_8px_28px_-6px_rgba(19,21,23,0.16)] ring-1 ring-black/[0.06]">
                 {latestTurn.text}
               </div>
             )}
 
-            {/* Bespoke SVG Cat with scene-specific prop (laptop / badminton racket / book) */}
             <div
-              className={`rounded-full p-1 transition-transform duration-200 ${
+              className={`rounded-full transition-transform duration-200 ${
                 isHovered ? "scale-120" : isSpotlight ? "scale-115" : "scale-100"
               }`}
             >
               <CatAvatar
-                seed={p.nickname}
-                traits={`${p.appearance} ${p.fingerprint.tags.join(" ")}`}
-                size={isSpotlight ? 64 : 52}
+                seed={cat.nickname}
+                traits={traits}
+                size={compact ? 40 : isSpotlight ? 64 : 52}
                 walking={!isSpotlight && !hoveredId}
                 sceneProp={isSpotlight ? "none" : sceneProp}
-                override={isMe ? myCatOverride : undefined}
+                override={cat.catConfig}
               />
             </div>
 
-            {/* Minimal Nameplate */}
+            {/* Nameplate */}
             <div
-              className={`mt-1 rounded-full px-2.5 py-0.5 text-xs font-medium shadow-xs ring-1 ${
+              className={`mt-0.5 rounded-full font-medium shadow-xs ring-1 ${
+                compact ? "px-2 py-0 text-[10px]" : "px-2.5 py-0.5 text-xs"
+              } ${
                 isMe
                   ? "bg-[#131517] text-white ring-[#131517]"
                   : "bg-white/95 text-[#131517] ring-black/[0.06]"
               }`}
             >
-              {p.nickname}
-              {isMe ? (
-                <span className="ml-1 text-amber-300">· 我的猫猫</span>
-              ) : !p.isSeed ? (
-                <span className="ml-1 text-amber-600">· 真人</span>
-              ) : null}
+              {cat.nickname}
+              {isMe && <span className="ml-1 text-amber-300">· 我</span>}
             </div>
           </div>
         );
       })}
 
-      {/* Bottom Interactive Hint */}
-      <div className="pointer-events-none absolute inset-x-5 bottom-4 flex items-center justify-between text-xs text-[#8c9196]">
-        <span>
-          {hoveredId ? "已暂停移动 · 点击猫猫查看档案与日程" : "鼠标移到任意猫猫上可暂停查看档案"}
-        </span>
-        <span>{participants.length} 只猫猫在场</span>
-      </div>
+      {/* Bottom status bar in full room mode */}
+      {!compact && (
+        <div className="pointer-events-none absolute inset-x-5 bottom-4 flex items-center justify-between text-xs text-[#8c9196]">
+          <span>
+            {hoveredId
+              ? "已暂停移动 · 点击猫猫查看档案或直接搭话"
+              : "鼠标移到任意猫猫上自动暂停，点击可查看 TA 去了哪些房间"}
+          </span>
+          <span>{cats.length} 只猫猫在房间内</span>
+        </div>
+      )}
     </div>
   );
 }

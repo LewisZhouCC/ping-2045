@@ -1,0 +1,460 @@
+"use client";
+
+import { use, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { QRCodeSVG } from "qrcode.react";
+import {
+  ArrowLeft,
+  CalendarPlus,
+  Check,
+  Clock,
+  Loader2,
+  MapPin,
+  Sparkles,
+} from "lucide-react";
+import type {
+  WorldAttendance,
+  WorldEncounter,
+  WorldEvent,
+  WorldUser,
+  WorldUserProfile,
+} from "@/lib/world-types";
+import { useMewtUserId } from "@/lib/use-mewt-session";
+import { SiteHeader } from "@/components/SiteHeader";
+import { AgentPlayground } from "@/components/AgentPlayground";
+import { CatAvatar } from "@/components/CatAvatar";
+import { CatProfileDrawer } from "@/components/CatProfileDrawer";
+import { downloadHubEventIcs } from "@/lib/ics";
+
+export default function RoomDetailPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = use(params);
+  const { userId, hydrated, setUserId } = useMewtUserId();
+
+  const [event, setEvent] = useState<WorldEvent | null>(null);
+  const [cats, setCats] = useState<WorldUserProfile[]>([]);
+  const [me, setMe] = useState<WorldUserProfile | null>(null);
+  const [myAttendance, setMyAttendance] = useState<WorldAttendance | null>(null);
+  const [encounters, setEncounters] = useState<WorldEncounter[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [activeEncounter, setActiveEncounter] = useState<WorldEncounter | null>(null);
+  const [revealedTurns, setRevealedTurns] = useState(0);
+  const [cardRevealed, setCardRevealed] = useState(false);
+  const [chatting, setChatting] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [roomShareUrl, setRoomShareUrl] = useState("https://ping.lewiszhou.dev");
+
+  const [drawerState, setDrawerState] = useState<{
+    open: boolean;
+    mode: "self" | "peer";
+    peer?: WorldUserProfile | null;
+  }>({ open: false, mode: "self", peer: null });
+
+  const fetchRoom = useCallback(
+    async (uid: string | null) => {
+      try {
+        const qs = uid ? `?userId=${encodeURIComponent(uid)}` : "";
+        const res = await fetch(`/api/world/events/${encodeURIComponent(slug)}${qs}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        setEvent(data.event);
+        setCats(data.cats || []);
+        setMe(data.me || null);
+        setMyAttendance(data.myAttendance || null);
+        setEncounters(data.encounters || []);
+
+        // Default to showing the latest encounter involving current user (if any)
+        setActiveEncounter((prev) => {
+          if (prev) return prev;
+          if (!uid) return null;
+          const mine = (data.encounters || []).find(
+            (e: WorldEncounter) => e.userA.id === uid || e.userB.id === uid
+          );
+          if (mine) {
+            setRevealedTurns(mine.dialogue.length);
+            setCardRevealed(true);
+            return mine;
+          }
+          return null;
+        });
+      } catch {
+        // silent retry
+      } finally {
+        setLoading(false);
+      }
+    },
+    [slug]
+  );
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setRoomShareUrl(`${window.location.origin}/events/${slug}`);
+    }
+    if (!hydrated) return;
+    fetchRoom(userId);
+    const timer = setInterval(() => fetchRoom(userId), 3000);
+    return () => clearInterval(timer);
+  }, [hydrated, userId, slug, fetchRoom]);
+
+  // Progressive speech bubble animation when a new encounter starts
+  useEffect(() => {
+    if (!activeEncounter) {
+      setRevealedTurns(0);
+      setCardRevealed(false);
+      return;
+    }
+    const total = activeEncounter.dialogue.length;
+    if (revealedTurns < total) {
+      const t = setTimeout(() => setRevealedTurns((n) => n + 1), 950);
+      return () => clearTimeout(t);
+    } else if (!cardRevealed) {
+      const t = setTimeout(() => setCardRevealed(true), 400);
+      return () => clearTimeout(t);
+    }
+  }, [activeEncounter, revealedTurns, cardRevealed]);
+
+  const handleJoinRoom = async () => {
+    if (!me || !event) {
+      setDrawerState({ open: true, mode: "self", peer: null });
+      return;
+    }
+    setJoining(true);
+    try {
+      await fetch("/api/world/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: me.id, eventId: event.id, state: "joined" }),
+      });
+      await fetchRoom(me.id);
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const handleStartChat = async (targetPeerId?: string) => {
+    if (!me) {
+      setDrawerState({ open: true, mode: "self", peer: null });
+      return;
+    }
+    setError(null);
+    setChatting(true);
+    try {
+      const res = await fetch(`/api/world/events/${encodeURIComponent(slug)}/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: me.id, targetPeerId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "搭话失败");
+        return;
+      }
+      setRevealedTurns(0);
+      setCardRevealed(false);
+      setActiveEncounter(data.encounter);
+      await fetchRoom(me.id);
+    } catch {
+      setError("网络异常，请重试");
+    } finally {
+      setChatting(false);
+    }
+  };
+
+  const handleSelectCatOnCanvas = (cat: WorldUser) => {
+    const fullProfile = cats.find((c) => c.id === cat.id);
+    if (!fullProfile) return;
+    if (me && fullProfile.id === me.id) {
+      setDrawerState({ open: true, mode: "self", peer: null });
+    } else {
+      setDrawerState({ open: true, mode: "peer", peer: fullProfile });
+    }
+  };
+
+  const isJoined = myAttendance?.state === "joined";
+  const myEncounters = me
+    ? encounters.filter((e) => e.userA.id === me.id || e.userB.id === me.id)
+    : [];
+
+  return (
+    <div className="min-h-screen bg-[#f7f8f9] text-[#131517]">
+      <SiteHeader
+        me={me}
+        onOpenMyProfile={() => setDrawerState({ open: true, mode: "self", peer: null })}
+      />
+
+      <main className="mx-auto max-w-6xl px-6 pb-20 pt-1">
+        {/* Clean Back Breadcrumb — NO redundant multi-event tabs! */}
+        <div className="mb-4">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm text-[#5f6368] transition-colors duration-150 hover:text-[#131517]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            返回猫猫街区地图
+          </Link>
+        </div>
+
+        {loading || !event ? (
+          <div className="flex h-96 items-center justify-center">
+            <Loader2 className="h-6 w-6 animate-spin text-[#5f6368]" />
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left 8 Columns: Single Focused Room Header + Full-Size Playground */}
+            <section className="space-y-4 lg:col-span-8">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl font-semibold tracking-tight text-[#131517] sm:text-3xl">
+                    {event.title}
+                  </h1>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-3 text-sm text-[#5f6368]">
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-4 w-4 text-[#8c9196]" />
+                      {event.timeLabel}
+                    </span>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="h-4 w-4 text-[#8c9196]" />
+                      {event.location}
+                    </span>
+                    <span>·</span>
+                    <span className="tabular-nums font-medium text-[#131517]">
+                      {event.costCny === 0 ? "免费入场" : `AA ¥${event.costCny}`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Primary First-Person Room CTA */}
+                <div className="flex items-center gap-2.5">
+                  {!isJoined && (
+                    <button
+                      type="button"
+                      disabled={joining}
+                      onClick={handleJoinRoom}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2.5 text-sm font-medium text-[#131517] ring-1 ring-black/[0.1] transition-colors hover:bg-black/[0.04]"
+                    >
+                      {joining ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Check className="h-4 w-4" />
+                      )}
+                      派我的猫猫进场
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={chatting}
+                    onClick={() => handleStartChat()}
+                    className="inline-flex items-center gap-2 rounded-full bg-[#131517] px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform duration-150 hover:bg-[#2a2e33] active:scale-[0.98] disabled:opacity-50"
+                  >
+                    {chatting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-4 w-4" />
+                    )}
+                    {me ? `让 ${me.nickname} 的猫猫找朋友聊聊` : "先领养我的猫猫再交朋友"}
+                  </button>
+                </div>
+              </div>
+
+              {error && (
+                <div className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-700 ring-1 ring-red-200">
+                  {error}
+                </div>
+              )}
+
+              <AgentPlayground
+                cats={cats}
+                venueType={event.venueType}
+                venueLabel={event.location}
+                myUserId={me?.id || null}
+                activeEncounter={activeEncounter}
+                revealedTurns={revealedTurns}
+                onSelectCat={handleSelectCatOnCanvas}
+              />
+            </section>
+
+            {/* Right 4 Columns: Encounter Card + My Chats in This Room + Room QR */}
+            <aside className="space-y-5 lg:col-span-4">
+              {activeEncounter && cardRevealed ? (
+                <div className="rounded-3xl bg-white p-6 shadow-[0_1px_3px_rgba(19,21,23,0.04),0_16px_40px_-16px_rgba(19,21,23,0.12)] ring-1 ring-black/[0.06]">
+                  <div className="text-sm font-medium text-emerald-700">
+                    两只猫猫已经替你们聊熟了
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-center gap-5 rounded-2xl bg-[#f7f8f9] py-4">
+                    <div className="flex flex-col items-center">
+                      <CatAvatar
+                        seed={activeEncounter.userA.nickname}
+                        traits={activeEncounter.userA.fingerprint.tags.join(" ")}
+                        override={activeEncounter.userA.catConfig}
+                        size={52}
+                      />
+                      <span className="mt-1 text-sm font-semibold text-[#131517]">
+                        {activeEncounter.userA.nickname}
+                      </span>
+                    </div>
+                    <span className="text-sm text-[#8c9196]">×</span>
+                    <div className="flex flex-col items-center">
+                      <CatAvatar
+                        seed={activeEncounter.userB.nickname}
+                        traits={activeEncounter.userB.fingerprint.tags.join(" ")}
+                        override={activeEncounter.userB.catConfig}
+                        size={52}
+                      />
+                      <span className="mt-1 text-sm font-semibold text-[#131517]">
+                        {activeEncounter.userB.nickname}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="mt-4 text-sm leading-relaxed text-[#131517]">
+                    {activeEncounter.resonanceReason}
+                  </p>
+
+                  <div className="mt-4 rounded-2xl bg-[#f7f8f9] p-3.5 text-sm text-[#5f6368]">
+                    <div>
+                      <span className="font-medium text-[#131517]">见面破冰第一句：</span>
+                      {activeEncounter.icebreaker}
+                    </div>
+                    <div className="mt-2 border-t border-black/[0.06] pt-2">
+                      <span className="font-medium text-[#131517]">接猫放学暗号：</span>
+                      「{activeEncounter.secretCode}」
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const peerName =
+                        me && activeEncounter.userA.id === me.id
+                          ? activeEncounter.userB.nickname
+                          : activeEncounter.userA.nickname;
+                      downloadHubEventIcs({
+                        title: `${event.title} · 见 ${peerName}（接猫放学）`,
+                        startIso: event.startIso,
+                        location: event.location,
+                        whyMatch: `${activeEncounter.resonanceReason}\n暗号：${activeEncounter.secretCode}`,
+                        source: "Mewt 喵遇",
+                      });
+                    }}
+                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-[#131517] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#2a2e33]"
+                  >
+                    <CalendarPlus className="h-4 w-4" />
+                    去见见 TA 的家长（写入日历）
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-3xl bg-white p-6 text-center shadow-[0_1px_3px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06]">
+                  <div className="mx-auto flex justify-center">
+                    <CatAvatar
+                      seed={me?.nickname || event.slug}
+                      traits={me?.fingerprint.tags.join(" ") || "coffee 眼镜"}
+                      override={me?.catConfig}
+                      size={56}
+                    />
+                  </div>
+                  <h2 className="mt-3 text-base font-semibold text-[#131517]">
+                    {me
+                      ? `点选场内任意猫猫，和 TA 交个朋友`
+                      : "领养你的猫猫，推门加入这个房间"}
+                  </h2>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[#5f6368]">
+                    鼠标移到左侧任意猫猫上可暂停查看 TA 去了哪几个房间，也可以直接让你的猫猫过去搭话。
+                  </p>
+                </div>
+              )}
+
+              {/* My Chat History in This Room */}
+              {myEncounters.length > 1 && (
+                <div className="rounded-2xl bg-white p-4 ring-1 ring-black/[0.05]">
+                  <div className="mb-2 text-xs font-medium text-[#8c9196]">
+                    我的猫猫在本房间认识的朋友
+                  </div>
+                  <div className="space-y-1.5">
+                    {myEncounters.map((enc) => {
+                      const peerCat =
+                        me && enc.userA.id === me.id ? enc.userB : enc.userA;
+                      const isCurrent = activeEncounter?.id === enc.id;
+                      return (
+                        <button
+                          key={enc.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveEncounter(enc);
+                            setRevealedTurns(enc.dialogue.length);
+                            setCardRevealed(true);
+                          }}
+                          className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition-colors ${
+                            isCurrent ? "bg-[#f7f8f9] font-semibold" : "hover:bg-[#f7f8f9]"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 text-[#131517]">
+                            <CatAvatar
+                              seed={peerCat.nickname}
+                              override={peerCat.catConfig}
+                              size={24}
+                            />
+                            {peerCat.nickname}
+                          </span>
+                          <span className="text-xs text-[#8c9196]">「{enc.secretCode}」</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Invite Friends into THIS Specific Room */}
+              <div className="flex items-center gap-4 rounded-3xl bg-white p-5 shadow-[0_1px_3px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06]">
+                <div className="shrink-0 rounded-xl bg-[#f7f8f9] p-2">
+                  <QRCodeSVG value={roomShareUrl} size={80} level="M" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[#131517]">
+                    邀请朋友派猫进这个房间
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-[#5f6368]">
+                    朋友扫码领养猫猫后，会直接出现在左侧这间场地里。
+                  </p>
+                </div>
+              </div>
+            </aside>
+          </div>
+        )}
+      </main>
+
+      <CatProfileDrawer
+        open={drawerState.open}
+        mode={drawerState.mode}
+        me={me}
+        peer={drawerState.peer}
+        onAdopted={(user) => {
+          setUserId(user.id);
+          setMe(user);
+          setDrawerState({ open: false, mode: "self", peer: null });
+          fetchRoom(user.id);
+        }}
+        onUpdatedMe={(user) => {
+          setMe(user);
+          fetchRoom(user.id);
+        }}
+        onLogout={() => {
+          setUserId(null);
+          setMe(null);
+          fetchRoom(null);
+        }}
+        onClose={() => setDrawerState((s) => ({ ...s, open: false }))}
+        onChatWithPeer={(peer) => handleStartChat(peer.id)}
+      />
+    </div>
+  );
+}

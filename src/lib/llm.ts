@@ -1,4 +1,5 @@
 import type { DialogueTurn, Fingerprint, Participant } from "./types";
+import type { WorldEvent, WorldUser } from "./world-types";
 
 function getLlmConfig() {
   return {
@@ -240,5 +241,94 @@ export async function generateMatchAndCard(
     resonanceReason: `${a.nickname} 带着「${a.fingerprint.tags[0]}」的直觉，刚好撞上 ${b.nickname} 的「${b.fingerprint.tags[0]}」——比起泛泛交换名片，你们更适合用 15 分钟聊透彼此正在手搓的真实问题。`,
     icebreaker: `“我的 Agent 说，今晚 20:45 咖啡吧台见你比刷十条信息流都值。”`,
     secretCode: "今天不聊宏大叙事",
+  };
+}
+
+/**
+ * Venue-aware Cat-to-Cat Pre-Socializing Dialogue Generator for any room in Mewt.
+ */
+export async function generateWorldEncounter(
+  event: WorldEvent,
+  a: WorldUser,
+  b: WorldUser
+): Promise<GeneratedMatchResult> {
+  const systemPrompt = `你是 Mewt（喵遇）的“双猫猫预社交模拟器”。
+每位用户的 Personal Agent 化身成一只代表主人性格的数字猫猫，提前进入「${event.title}」（地点：${event.location}，时间：${event.timeLabel}，场景类型：${event.venueType}）替主人交朋友。
+请模拟 ${a.nickname} 的猫猫（A）与 ${b.nickname} 的猫猫（B）在场地里偶遇的 4 句短对话，挖出双方主人**非显性的真实共鸣**，为两位主人（“猫猫的家长”）定好线下碰面暗号。
+
+严格返回 JSON：
+{
+  "dialogue": [
+    { "speaker": "A", "text": "不超过34字，结合当前场景(${event.title})和对方特征俏皮搭话" },
+    { "speaker": "B", "text": "不超过34字，聪明接梗并抛出自家主人的一个真实执念" },
+    { "speaker": "A", "text": "不超过34字，发现两人意外同频，提议让两位家长碰个头" },
+    { "speaker": "B", "text": "不超过34字，爽快定好在场地碰面" }
+  ],
+  "resonanceReason": "1~2句（不超过55字）告诉家长为什么这两只猫猫会玩到一起，严禁空洞套话",
+  "icebreaker": "两位家长见面时自然零压力的第一句开场白（不超过30字）",
+  "secretCode": "结合场景和共鸣生成的 4~8 字趣味接头暗号"
+}`;
+
+  const userPrompt = `活动房间：${event.title}（${event.timeLabel} · ${event.location}）
+
+猫猫 A（主人：${a.nickname}）：
+- 信息指纹：${a.fingerprint.tags.join(" / ")}
+- 隐性执念：${a.fingerprint.hiddenHook}
+- 背景：${a.rawBio || a.repos.join(", ")}
+
+猫猫 B（主人：${b.nickname}）：
+- 信息指纹：${b.fingerprint.tags.join(" / ")}
+- 隐性执念：${b.fingerprint.hiddenHook}
+- 背景：${b.rawBio || b.repos.join(", ")}`;
+
+  const result = await callJsonLlm<{
+    dialogue: Array<{ speaker: "A" | "B"; text: string }>;
+    resonanceReason: string;
+    icebreaker: string;
+    secretCode: string;
+  }>(systemPrompt, userPrompt);
+
+  if (result && Array.isArray(result.dialogue) && result.dialogue.length >= 2 && result.resonanceReason) {
+    return {
+      dialogue: result.dialogue.slice(0, 4).map((turn, idx) => {
+        const isA = turn.speaker === "A" || (turn.speaker !== "B" && idx % 2 === 0);
+        return {
+          speaker: isA ? `${a.nickname}的猫猫` : `${b.nickname}的猫猫`,
+          speakerId: isA ? a.id : b.id,
+          text: turn.text,
+        };
+      }),
+      resonanceReason: result.resonanceReason,
+      icebreaker: result.icebreaker || `“听说我们两家的猫猫刚才在这儿先聊熟了？”`,
+      secretCode: result.secretCode || "接猫放学",
+    };
+  }
+
+  return {
+    dialogue: [
+      {
+        speaker: `${a.nickname}的猫猫`,
+        speakerId: a.id,
+        text: `喵，闻到你家主人身上也有「${b.fingerprint.tags[0] || "同频怪癖"}」的味道了！`,
+      },
+      {
+        speaker: `${b.nickname}的猫猫`,
+        speakerId: b.id,
+        text: `巧了，我家 ${b.nickname} 正愁在「${event.title.split("·")[0].trim()}」找不到聊得来的人。`,
+      },
+      {
+        speaker: `${a.nickname}的猫猫`,
+        speakerId: a.id,
+        text: `那我们先把位置占好，等会儿让两位家长直接过来接我们放学？`,
+      },
+      {
+        speaker: `${b.nickname}的猫猫`,
+        speakerId: b.id,
+        text: `成交！暗号就叫「来接猫放学」，谁也别装陌生人。`,
+      },
+    ],
+    resonanceReason: `在「${event.title}」里，${a.nickname} 的「${a.fingerprint.tags[0]}」刚好和 ${b.nickname} 的「${b.fingerprint.tags[0]}」撞个正着，两只猫猫已经替你们把冰融化了。`,
+    icebreaker: `“你好呀，我是来接自家猫猫放学的，听说它刚认识了你家猫？”`,
+    secretCode: "来接猫放学",
   };
 }

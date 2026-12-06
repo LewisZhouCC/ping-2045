@@ -2,129 +2,117 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Calendar, ExternalLink, Loader2, LogOut, Sparkles, X } from "lucide-react";
-import type { Participant } from "@/lib/types";
-import type { MewtSession } from "@/lib/use-mewt-session";
+import type { CatConfig, WorldUserProfile } from "@/lib/world-types";
 import {
   CAT_ACCESSORIES,
   CAT_COATS,
   CatAvatar,
   deriveCatStyle,
-  type CatAccessory,
 } from "@/components/CatAvatar";
-
-export interface PublicScheduleItem {
-  title: string;
-  time: string;
-  venue: string;
-  slug: string;
-}
-
-export function getParticipantSchedule(p: {
-  nickname: string;
-  rawBio?: string;
-  tags: string[];
-}): PublicScheduleItem[] {
-  const base: PublicScheduleItem[] = [
-    {
-      title: "Ship it Sunday · 漕河泾压轴场",
-      time: "今天 12:00",
-      venue: "漕河泾 AI Hacker House",
-      slug: "ship-it-sunday",
-    },
-  ];
-  const text = `${p.nickname} ${p.rawBio || ""} ${p.tags.join(" ")}`.toLowerCase();
-  if (/羽毛球|运动|go|阿凯|大白|kira|lewis/.test(text)) {
-    base.push({
-      title: "漕河泾羽毛球中级双打局",
-      time: "周四 20:00",
-      venue: "漕河泾体育中心 4 号场",
-      slug: "caohejing-badminton",
-    });
-  }
-  if (/咖啡|读书|设计|momo|sylvia|北辰|手冲/.test(text)) {
-    base.push({
-      title: "独立咖啡馆 · 非虚构共读夜",
-      time: "周五 19:30",
-      venue: "徐汇襄阳南路 · 默白咖啡",
-      slug: "xuhui-coffee-salon",
-    });
-  }
-  return base;
-}
 
 interface CatProfileDrawerProps {
   open: boolean;
   mode: "self" | "peer";
-  session: MewtSession | null;
-  peerParticipant?: Participant | null;
-  onSaveSession: (next: MewtSession | null) => void;
-  onUpdateMyCat: (next: { coatIndex?: number; accessory?: CatAccessory }) => void;
+  me: WorldUserProfile | null;
+  peer?: WorldUserProfile | null;
+  onAdopted: (user: WorldUserProfile) => void;
+  onUpdatedMe: (user: WorldUserProfile) => void;
+  onLogout: () => void;
   onClose: () => void;
-  onSwitchEvent?: (slug: string) => void;
-  onChatWithPeer?: () => void;
+  onChatWithPeer?: (peer: WorldUserProfile) => void;
 }
 
 export function CatProfileDrawer({
   open,
   mode,
-  session,
-  peerParticipant,
-  onSaveSession,
-  onUpdateMyCat,
+  me,
+  peer,
+  onAdopted,
+  onUpdatedMe,
+  onLogout,
   onClose,
-  onSwitchEvent,
   onChatWithPeer,
 }: CatProfileDrawerProps) {
-  const [editingGithub, setEditingGithub] = useState(false);
+  const router = useRouter();
+  const [adoptTab, setAdoptTab] = useState<"github" | "bio">("github");
   const [ghInput, setGhInput] = useState("");
-  const [ghLoading, setGhLoading] = useState(false);
-  const [ghError, setGhError] = useState<string | null>(null);
+  const [nicknameInput, setNicknameInput] = useState("");
+  const [bioInput, setBioInput] = useState("");
+  const [editingGithub, setEditingGithub] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [savingLook, setSavingLook] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   if (!open) return null;
-  if (mode === "peer" && !peerParticipant) return null;
-
   const isSelf = mode === "self";
+  const target = isSelf ? me : peer;
+  if (!isSelf && !target) return null;
 
-  const handleBindGitHub = async (e: React.FormEvent) => {
+  const handleAdoptOrBindGitHub = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ghInput.trim()) return;
-    setGhError(null);
-    setGhLoading(true);
+    setError(null);
+    setLoading(true);
     try {
-      const res = await fetch("/api/agent/from-github", {
+      const payload =
+        adoptTab === "github" || editingGithub
+          ? {
+              userId: isSelf ? me?.id : undefined,
+              githubUsername: ghInput.trim(),
+              catConfig: me?.catConfig,
+            }
+          : {
+              userId: isSelf ? me?.id : undefined,
+              nickname: nicknameInput.trim(),
+              rawBio: bioInput.trim(),
+              catConfig: me?.catConfig,
+            };
+
+      const res = await fetch("/api/world/adopt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: ghInput.trim() }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
-        setGhError(data.error || "连接失败");
+        setError(data.error || "操作失败");
         return;
       }
 
-      onSaveSession({
-        participantId: data.participantId,
-        agentId: data.agent.id,
-        nickname: data.profile.displayName,
-        githubUsername: data.profile.username,
-        sourceUrl: `https://github.com/${data.profile.username}`,
-        tags: data.profile.fingerprint.tags,
-        hiddenHook: data.profile.fingerprint.hiddenHook,
-        repoNames: data.profile.repoNames,
-        catOverride: session?.catOverride || {},
-      });
+      onAdopted(data.user);
       setEditingGithub(false);
       setGhInput("");
     } catch {
-      setGhError("网络异常，请重试");
+      setError("网络请求失败，请重试");
     } finally {
-      setGhLoading(false);
+      setLoading(false);
     }
   };
 
-  // Unauthenticated / No Cat Adopted Yet (Self Mode Onboarding inside Drawer)
-  if (isSelf && !session) {
+  const handlePersistLook = async (nextPatch: CatConfig) => {
+    if (!me) return;
+    const nextConfig = { ...me.catConfig, ...nextPatch };
+    // Optimistic UI update
+    onUpdatedMe({ ...me, catConfig: nextConfig });
+    setSavingLook(true);
+    try {
+      const res = await fetch("/api/world/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: me.id, catConfig: nextConfig }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        onUpdatedMe(data.user);
+      }
+    } finally {
+      setSavingLook(false);
+    }
+  };
+
+  // CASE 1: Logged-out visitor adopting their own tenant cat
+  if (isSelf && !me) {
     return (
       <div className="fixed inset-0 z-50 flex justify-end bg-black/20 backdrop-blur-[2px]">
         <div className="absolute inset-0" onClick={onClose} />
@@ -140,42 +128,96 @@ export function CatProfileDrawer({
             </button>
           </div>
 
-          <div className="mt-8 flex flex-col items-center text-center">
+          <div className="mt-7 flex flex-col items-center text-center">
             <div className="rounded-3xl bg-[#f7f8f9] p-3">
-              <CatAvatar seed={ghInput || "NewCat"} traits="agent 眼镜" size={76} walking />
+              <CatAvatar
+                seed={ghInput || nicknameInput || "Mewt"}
+                traits={bioInput || "agent 眼镜"}
+                size={76}
+                walking
+              />
             </div>
             <h2 className="mt-4 text-xl font-semibold text-[#131517]">
-              连接你的信息源，生成专属猫猫
+              生成属于你的数字猫猫
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[#5f6368]">
-              每个账号独立拥有一只数字猫猫和专属日程。当前首选支持 GitHub 公开信息源，后续可扩展更多平台。
+            <p className="mt-1.5 text-sm leading-relaxed text-[#5f6368]">
+              连接公开信息源或写一句话，让猫猫替你去街区房间里探路与交朋友。
             </p>
           </div>
 
-          <form onSubmit={handleBindGitHub} className="mt-7 space-y-3">
-            <label className="block text-xs font-medium text-[#5f6368]">
-              连接 GitHub 公开主页
-            </label>
-            <input
-              type="text"
-              value={ghInput}
-              onChange={(e) => setGhInput(e.target.value)}
-              placeholder="输入 GitHub 用户名（如 LewisZhouCC）"
-              className="w-full rounded-xl bg-[#f7f8f9] px-4 py-3 text-sm text-[#131517] ring-1 ring-black/[0.08] placeholder:text-[#8c9196] focus:outline-none focus:ring-[#131517]"
-            />
-            {ghError && <p className="text-xs text-red-600">{ghError}</p>}
+          {/* Source Switcher */}
+          <div className="mt-6 grid grid-cols-2 rounded-full bg-[#f7f8f9] p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setAdoptTab("github");
+                setError(null);
+              }}
+              className={`rounded-full py-2 font-medium transition-colors ${
+                adoptTab === "github" ? "bg-white text-[#131517] shadow-xs" : "text-[#5f6368]"
+              }`}
+            >
+              GitHub 一键连接
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAdoptTab("bio");
+                setError(null);
+              }}
+              className={`rounded-full py-2 font-medium transition-colors ${
+                adoptTab === "bio" ? "bg-white text-[#131517] shadow-xs" : "text-[#5f6368]"
+              }`}
+            >
+              一句话自述领养
+            </button>
+          </div>
+
+          <form onSubmit={handleAdoptOrBindGitHub} className="mt-5 space-y-3">
+            {adoptTab === "github" ? (
+              <input
+                type="text"
+                value={ghInput}
+                onChange={(e) => setGhInput(e.target.value)}
+                placeholder="输入 GitHub 用户名（如 LewisZhouCC）"
+                className="w-full rounded-xl bg-[#f7f8f9] px-4 py-3 text-sm text-[#131517] ring-1 ring-black/[0.08] placeholder:text-[#8c9196] focus:outline-none focus:ring-[#131517]"
+              />
+            ) : (
+              <>
+                <input
+                  type="text"
+                  value={nicknameInput}
+                  onChange={(e) => setNicknameInput(e.target.value)}
+                  placeholder="怎么称呼你（如 阿明）"
+                  className="w-full rounded-xl bg-[#f7f8f9] px-4 py-3 text-sm text-[#131517] ring-1 ring-black/[0.08] placeholder:text-[#8c9196] focus:outline-none focus:ring-[#131517]"
+                />
+                <textarea
+                  rows={3}
+                  value={bioInput}
+                  onChange={(e) => setBioInput(e.target.value)}
+                  placeholder="最近在折腾什么、喜欢打什么球或看什么书…"
+                  className="w-full resize-none rounded-xl bg-[#f7f8f9] px-4 py-3 text-sm text-[#131517] ring-1 ring-black/[0.08] placeholder:text-[#8c9196] focus:outline-none focus:ring-[#131517]"
+                />
+              </>
+            )}
+
+            {error && <p className="text-xs text-red-600">{error}</p>}
+
             <button
               type="submit"
-              disabled={ghLoading || !ghInput.trim()}
+              disabled={
+                loading ||
+                (adoptTab === "github" ? !ghInput.trim() : !nicknameInput.trim() || !bioInput.trim())
+              }
               className="flex w-full items-center justify-center gap-2 rounded-full bg-[#131517] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#2a2e33] disabled:opacity-40"
             >
-              {ghLoading ? (
+              {loading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  正在读取公开仓库生成猫猫…
+                  正在生成专属猫猫…
                 </>
               ) : (
-                "连接 GitHub 并领养猫猫"
+                "领养猫猫并进入街区"
               )}
             </button>
           </form>
@@ -183,11 +225,11 @@ export function CatProfileDrawer({
           <div className="mt-8 divide-y divide-black/[0.05] rounded-2xl bg-[#f7f8f9] px-4 text-sm">
             <div className="flex items-center justify-between py-3">
               <span className="text-[#5f6368]">网易云音乐</span>
-              <span className="text-xs text-[#8c9196]">暂未支持 · 规划中</span>
+              <span className="text-xs text-[#8c9196]">即将支持</span>
             </div>
             <div className="flex items-center justify-between py-3">
               <span className="text-[#5f6368]">即刻 / 小红书</span>
-              <span className="text-xs text-[#8c9196]">暂未支持 · 规划中</span>
+              <span className="text-xs text-[#8c9196]">即将支持</span>
             </div>
             <div className="flex items-center justify-between py-3">
               <span className="text-[#5f6368]">通用 Personal Agent</span>
@@ -196,7 +238,7 @@ export function CatProfileDrawer({
                 target="_blank"
                 className="text-xs font-medium text-[#131517] underline"
               >
-                通过 /skill.md 直连
+                /skill.md 协议直连
               </Link>
             </div>
           </div>
@@ -205,29 +247,20 @@ export function CatProfileDrawer({
     );
   }
 
-  // Unified View Data (either current logged-in tenant or peer cat)
-  const displayName = isSelf ? session!.nickname : peerParticipant!.nickname;
-  const tags = isSelf ? session!.tags : peerParticipant!.fingerprint.tags;
-  const hiddenHook = isSelf ? session!.hiddenHook : peerParticipant!.fingerprint.hiddenHook;
-  const sourceUrl = isSelf ? session!.sourceUrl : peerParticipant!.sourceUrl;
-  const override = isSelf ? session!.catOverride : undefined;
-  const traits = `${tags.join(" ")} ${isSelf ? "" : peerParticipant!.appearance}`;
-  const style = deriveCatStyle(displayName, traits, override);
-  const schedule = getParticipantSchedule({
-    nickname: displayName,
-    rawBio: isSelf ? hiddenHook : peerParticipant!.rawBio,
-    tags,
-  });
+  // CASE 2: Viewing Self Profile OR Viewing Peer Cat Profile (100% D1-backed)
+  const user = target!;
+  const traits = user.fingerprint.tags.join(" ");
+  const style = deriveCatStyle(user.nickname, traits, user.catConfig);
+  const myJoinedSlugs = new Set((me?.joinedEvents || []).map((e) => e.slug));
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/20 backdrop-blur-[2px]">
       <div className="absolute inset-0" onClick={onClose} />
 
       <aside className="relative z-10 flex h-full w-full max-w-md flex-col overflow-y-auto bg-white p-6 shadow-2xl">
-        {/* Top bar */}
         <div className="flex items-center justify-between border-b border-black/[0.06] pb-4">
           <div className="text-sm font-semibold text-[#131517]">
-            {isSelf ? "我的猫猫主页" : `${displayName} 的猫猫主页`}
+            {isSelf ? "我的猫猫主页" : `${user.nickname} 的猫猫主页`}
           </div>
           <button
             type="button"
@@ -238,28 +271,36 @@ export function CatProfileDrawer({
           </button>
         </div>
 
-        {/* Cat Hero */}
+        {/* Cat Identity Header */}
         <div className="mt-5 flex items-center gap-4">
           <div className="rounded-2xl bg-[#f7f8f9] p-2">
-            <CatAvatar seed={displayName} traits={traits} size={68} override={override} />
+            <CatAvatar
+              seed={user.nickname}
+              traits={traits}
+              size={68}
+              override={user.catConfig}
+            />
           </div>
           <div>
-            <h2 className="text-xl font-semibold text-[#131517]">{displayName}</h2>
+            <h2 className="text-xl font-semibold text-[#131517]">{user.nickname}</h2>
             <p className="mt-0.5 text-sm text-[#5f6368]">
               {style.coatName} · {style.accessoryLabel}
+              {savingLook && <span className="ml-2 text-xs text-[#8c9196]">保存中…</span>}
             </p>
-            <p className="mt-1 text-xs text-[#8c9196]">{tags.join(" · ")}</p>
+            <p className="mt-1 text-xs text-[#8c9196]">
+              {user.fingerprint.tags.join(" · ")}
+            </p>
           </div>
         </div>
 
         <p className="mt-4 rounded-2xl bg-[#f7f8f9] p-4 text-sm leading-relaxed text-[#131517]">
-          {hiddenHook}
+          {user.fingerprint.hiddenHook}
         </p>
 
-        {/* Self-Only: Customize My Cat Look */}
+        {/* Self-Only: D1-Persisted Cat Outfit Customizer */}
         {isSelf && (
           <section className="mt-6 border-t border-black/[0.06] pt-5">
-            <h3 className="text-sm font-semibold text-[#131517]">定制我的猫猫形象</h3>
+            <h3 className="text-sm font-semibold text-[#131517]">装扮我的猫猫（所有人可见）</h3>
 
             <div className="mt-3">
               <div className="text-xs text-[#8c9196]">毛色</div>
@@ -268,7 +309,7 @@ export function CatProfileDrawer({
                   <button
                     key={coat.coatName}
                     type="button"
-                    onClick={() => onUpdateMyCat({ ...session!.catOverride, coatIndex: index })}
+                    onClick={() => handlePersistLook({ coatIndex: index })}
                     className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs transition-colors ${
                       style.coatIndex === index
                         ? "bg-[#131517] text-white"
@@ -286,13 +327,13 @@ export function CatProfileDrawer({
             </div>
 
             <div className="mt-4">
-              <div className="text-xs text-[#8c9196]">专属配饰</div>
+              <div className="text-xs text-[#8c9196]">随身配饰</div>
               <div className="mt-2 flex flex-wrap gap-2">
                 {CAT_ACCESSORIES.map((acc) => (
                   <button
                     key={acc.id}
                     type="button"
-                    onClick={() => onUpdateMyCat({ ...session!.catOverride, accessory: acc.id })}
+                    onClick={() => handlePersistLook({ accessory: acc.id })}
                     className={`rounded-full px-3 py-1.5 text-xs transition-colors ${
                       style.accessory === acc.id
                         ? "bg-[#131517] text-white"
@@ -307,7 +348,7 @@ export function CatProfileDrawer({
           </section>
         )}
 
-        {/* Connected Information Sources (Inline Management for Self!) */}
+        {/* Information Sources */}
         <section className="mt-6 border-t border-black/[0.06] pt-5">
           <h3 className="text-sm font-semibold text-[#131517]">
             {isSelf ? "我的信息源连接" : "TA 公开的信息源"}
@@ -318,10 +359,8 @@ export function CatProfileDrawer({
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <span className="font-medium text-[#131517]">GitHub</span>
-                  {isSelf && session?.githubUsername && (
-                    <span className="ml-2 text-xs text-emerald-700">
-                      @{session.githubUsername}
-                    </span>
+                  {user.githubUsername && (
+                    <span className="ml-2 text-xs text-emerald-700">@{user.githubUsername}</span>
                   )}
                 </div>
 
@@ -331,28 +370,28 @@ export function CatProfileDrawer({
                       type="button"
                       onClick={() => {
                         setEditingGithub((v) => !v);
-                        setGhInput(session?.githubUsername || "");
-                        setGhError(null);
+                        setGhInput(user.githubUsername || "");
+                        setError(null);
                       }}
                       className="text-xs font-medium text-[#131517] underline underline-offset-4 hover:opacity-70"
                     >
-                      {editingGithub ? "取消" : session?.githubUsername ? "更换账号" : "连接"}
+                      {editingGithub ? "取消" : user.githubUsername ? "换绑账号" : "连接"}
                     </button>
-                    {sourceUrl && (
+                    {user.sourceUrl && (
                       <a
-                        href={sourceUrl}
+                        href={user.sourceUrl}
                         target="_blank"
                         rel="noreferrer"
-                        title="在新窗口打开 GitHub"
+                        title="在新窗口查看 GitHub"
                         className="text-[#8c9196] hover:text-[#131517]"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
                       </a>
                     )}
                   </div>
-                ) : sourceUrl ? (
+                ) : user.sourceUrl ? (
                   <a
-                    href={sourceUrl}
+                    href={user.sourceUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
@@ -365,84 +404,104 @@ export function CatProfileDrawer({
                 )}
               </div>
 
-              {isSelf && session?.repoNames && session.repoNames.length > 0 && !editingGithub && (
+              {user.repos.length > 0 && !editingGithub && (
                 <div className="mt-1 text-xs text-[#8c9196]">
-                  已同步仓库：{session.repoNames.slice(0, 3).join(" / ")}
+                  公开仓库：{user.repos.slice(0, 3).join(" / ")}
                 </div>
               )}
 
               {isSelf && editingGithub && (
-                <form onSubmit={handleBindGitHub} className="mt-3 flex gap-2">
+                <form onSubmit={handleAdoptOrBindGitHub} className="mt-3 flex gap-2">
                   <input
                     type="text"
                     value={ghInput}
                     onChange={(e) => setGhInput(e.target.value)}
-                    placeholder="输入新 GitHub 用户名"
+                    placeholder="输入 GitHub 用户名"
                     className="min-w-0 flex-1 rounded-lg bg-white px-3 py-1.5 text-xs text-[#131517] ring-1 ring-black/[0.1] focus:outline-none"
                   />
                   <button
                     type="submit"
-                    disabled={ghLoading || !ghInput.trim()}
+                    disabled={loading || !ghInput.trim()}
                     className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#131517] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
                   >
-                    {ghLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : "更新"}
+                    {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : "同步"}
                   </button>
                 </form>
               )}
-              {isSelf && ghError && <p className="mt-1.5 text-xs text-red-600">{ghError}</p>}
+              {isSelf && error && <p className="mt-1.5 text-xs text-red-600">{error}</p>}
             </div>
 
             {isSelf && (
               <>
                 <div className="flex items-center justify-between py-3">
                   <span className="text-[#5f6368]">网易云音乐</span>
-                  <span className="text-xs text-[#8c9196]">暂未支持 · 规划中</span>
+                  <span className="text-xs text-[#8c9196]">即将支持</span>
                 </div>
                 <div className="flex items-center justify-between py-3">
                   <span className="text-[#5f6368]">即刻 / 小红书</span>
-                  <span className="text-xs text-[#8c9196]">暂未支持 · 规划中</span>
+                  <span className="text-xs text-[#8c9196]">即将支持</span>
                 </div>
               </>
             )}
           </div>
         </section>
 
-        {/* Public Schedule (Cross-Event Multi-Tenant Visibility) */}
+        {/* Real D1 Cross-Room Schedule */}
         <section className="mt-6 border-t border-black/[0.06] pt-5">
           <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#131517]">
             <Calendar className="h-4 w-4 text-[#5f6368]" />
-            {isSelf ? "我的本周公开日程" : "TA 的本周公开日程"}
+            {isSelf ? "我的猫猫已进场的房间" : "TA 的猫猫还在这些房间"}
           </h3>
-          <div className="mt-3 space-y-2.5">
-            {schedule.map((item) => (
-              <button
-                key={item.slug}
-                type="button"
-                onClick={() => {
-                  onSwitchEvent?.(item.slug);
-                  onClose();
-                }}
-                className="flex w-full items-center justify-between rounded-2xl bg-[#f7f8f9] px-4 py-3 text-left transition-colors hover:bg-black/[0.05]"
-              >
-                <div>
-                  <div className="text-sm font-medium text-[#131517]">{item.title}</div>
-                  <div className="mt-0.5 text-xs text-[#8c9196]">
-                    {item.time} · {item.venue}
-                  </div>
-                </div>
-                <span className="text-xs text-[#5f6368]">进场地 →</span>
-              </button>
-            ))}
-          </div>
+
+          {user.joinedEvents.length === 0 ? (
+            <p className="mt-3 text-xs text-[#8c9196]">
+              还没有进入任何房间，去街区地图放猫猫出去逛逛吧。
+            </p>
+          ) : (
+            <div className="mt-3 space-y-2.5">
+              {user.joinedEvents.map((ev) => {
+                const isShared = !isSelf && myJoinedSlugs.has(ev.slug);
+                return (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      router.push(`/events/${ev.slug}`);
+                    }}
+                    className="flex w-full items-center justify-between rounded-2xl bg-[#f7f8f9] px-4 py-3 text-left transition-colors hover:bg-black/[0.05]"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-medium text-[#131517]">
+                          {ev.title}
+                        </span>
+                        {isShared && (
+                          <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-medium text-emerald-800">
+                            同场偶遇
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-xs text-[#8c9196]">
+                        {ev.timeLabel} · {ev.location}
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-xs text-[#5f6368]">进房间 →</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
-        {/* Bottom Footer Action */}
+        {/* Footer Action */}
         <div className="mt-auto pt-6">
           {isSelf ? (
             <button
               type="button"
               onClick={() => {
-                onSaveSession(null);
+                onLogout();
+                onClose();
               }}
               className="flex w-full items-center justify-center gap-1.5 rounded-full border border-black/[0.1] py-2.5 text-xs font-medium text-[#5f6368] transition-colors hover:bg-black/[0.04] hover:text-[#131517]"
             >
@@ -455,12 +514,12 @@ export function CatProfileDrawer({
                 type="button"
                 onClick={() => {
                   onClose();
-                  onChatWithPeer();
+                  onChatWithPeer(user);
                 }}
                 className="flex w-full items-center justify-center gap-2 rounded-full bg-[#131517] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#2a2e33]"
               >
                 <Sparkles className="h-4 w-4" />
-                让我的猫猫和 {displayName} 的猫猫聊聊
+                让我的猫猫和 {user.nickname} 的猫猫聊聊
               </button>
             )
           )}

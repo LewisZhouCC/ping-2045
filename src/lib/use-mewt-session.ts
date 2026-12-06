@@ -1,83 +1,47 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { CatAccessory } from "@/components/CatAvatar";
 
-export interface MewtSession {
-  participantId: string;
-  agentId: string;
-  nickname: string;
-  githubUsername?: string;
-  sourceUrl?: string;
-  tags: string[];
-  hiddenHook: string;
-  repoNames?: string[];
-  catOverride: {
-    coatIndex?: number;
-    accessory?: CatAccessory;
-  };
-}
+const USER_ID_KEY = "mewt_world_user_id_v3";
 
-const SESSION_KEY = "mewt_tenant_session_v1";
-const LEGACY_UID_KEY = "ping2045_user_id";
-
-export function readStoredSession(): MewtSession | null {
+export function readStoredUserId(): string | null {
   if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as MewtSession;
-  } catch {
-    return null;
-  }
+  return localStorage.getItem(USER_ID_KEY)?.trim() || null;
 }
 
-export function writeStoredSession(session: MewtSession | null) {
+export function writeStoredUserId(userId: string | null) {
   if (typeof window === "undefined") return;
-  if (!session) {
-    localStorage.removeItem(SESSION_KEY);
-    localStorage.removeItem(LEGACY_UID_KEY);
+  if (!userId) {
+    localStorage.removeItem(USER_ID_KEY);
   } else {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    localStorage.setItem(LEGACY_UID_KEY, session.participantId);
+    localStorage.setItem(USER_ID_KEY, userId);
   }
-  window.dispatchEvent(new Event("mewt-session-changed"));
+  window.dispatchEvent(new Event("mewt-auth-changed"));
 }
 
-export function useMewtSession() {
-  const [session, setSession] = useState<MewtSession | null>(null);
+export function useMewtUserId() {
+  const [userId, setUserIdState] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
   const sync = useCallback(() => {
-    setSession(readStoredSession());
+    setUserIdState(readStoredUserId());
     setHydrated(true);
   }, []);
 
   useEffect(() => {
     sync();
-    window.addEventListener("mewt-session-changed", sync);
+    window.addEventListener("mewt-auth-changed", sync);
     window.addEventListener("storage", sync);
     return () => {
-      window.removeEventListener("mewt-session-changed", sync);
+      window.removeEventListener("mewt-auth-changed", sync);
       window.removeEventListener("storage", sync);
     };
   }, [sync]);
 
-  const saveSession = useCallback((next: MewtSession | null) => {
-    writeStoredSession(next);
-    setSession(next);
+  const setUserId = useCallback((next: string | null) => {
+    writeStoredUserId(next);
+    setUserIdState(next);
   }, []);
 
-  const updateCatOverride = useCallback(
-    (catOverride: { coatIndex?: number; accessory?: CatAccessory }) => {
-      const current = readStoredSession();
-      if (!current) return;
-      const next = { ...current, catOverride };
-      writeStoredSession(next);
-      setSession(next);
-    },
-    []
-  );
-
-  return { session, hydrated, saveSession, updateCatOverride };
+  return { userId, hydrated, setUserId };
 }

@@ -7,23 +7,21 @@ import {
   ArrowUpRight,
   CalendarPlus,
   Check,
-  ChevronDown,
-  ChevronUp,
   Copy,
   Loader2,
   MapPin,
-  Plus,
   RotateCcw,
   Sparkles,
   Terminal,
   X,
 } from "lucide-react";
-import type { EnrichedProposal, EventSource, HubEvent, RegisteredAgent } from "@/lib/hub-types";
-import { downloadHubEventIcs } from "@/lib/ics";
-import { CatAvatar, deriveCatStyle } from "@/components/CatAvatar";
+import type { EventSource, WorldEventView, WorldUserProfile } from "@/lib/world-types";
+import { useMewtUserId } from "@/lib/use-mewt-session";
 import { SiteHeader } from "@/components/SiteHeader";
+import { AgentPlayground } from "@/components/AgentPlayground";
+import { CatAvatar } from "@/components/CatAvatar";
 import { CatProfileDrawer } from "@/components/CatProfileDrawer";
-import { useMewtSession } from "@/lib/use-mewt-session";
+import { downloadHubEventIcs } from "@/lib/ics";
 
 const SOURCE_LABEL: Record<EventSource, string> = {
   luma: "Luma",
@@ -32,662 +30,434 @@ const SOURCE_LABEL: Record<EventSource, string> = {
   community_crawl: "社区聚合",
 };
 
-const COVER_BY_LENS: Record<string, string> = {
-  hackathon: "/events/hackathon.jpg",
-  sports: "/events/badminton.jpg",
-  salon: "/events/coffee.jpg",
-  photo: "/events/filmwalk.jpg",
-};
-
-// Resident cat attendees per event lens so every event immediately feels alive with Personal Agent cats
-const EVENT_RESIDENT_CATS: Record<string, Array<{ name: string; traits: string }>> = {
-  hackathon: [
-    { name: "林屿", traits: "极简 cli 眼镜" },
-    { name: "Momo", traits: "设计 针织 围巾" },
-    { name: "阿凯", traits: "go 耳机" },
-    { name: "Sylvia", traits: "咖啡 笔记" },
-    { name: "Zero", traits: "agent 眼镜" },
-  ],
-  sports: [
-    { name: "阿凯", traits: "羽毛球 运动 围巾" },
-    { name: "Kira", traits: "耳机 运动" },
-    { name: "大白", traits: "眼镜 代码" },
-  ],
-  salon: [
-    { name: "Sylvia", traits: "咖啡 手冲" },
-    { name: "Momo", traits: "读书 围巾" },
-    { name: "北辰", traits: "眼镜 咖啡" },
-  ],
-  photo: [
-    { name: "林屿", traits: "胶片 相机" },
-    { name: "阿橙", traits: "胶片 围巾" },
-    { name: "Yuki", traits: "相机 咖啡" },
-  ],
-};
-
-function getDateBadge(timeLabel: string): { day: string; sub: string } {
-  if (timeLabel.includes("今天")) return { day: "今天", sub: "周日" };
-  if (timeLabel.includes("周二")) return { day: "12月8日", sub: "周二" };
-  if (timeLabel.includes("周三")) return { day: "12月9日", sub: "周三" };
-  if (timeLabel.includes("周四")) return { day: "12月10日", sub: "周四" };
-  if (timeLabel.includes("周五")) return { day: "12月11日", sub: "周五" };
-  if (timeLabel.includes("周六")) return { day: "12月12日", sub: "周六" };
-  return { day: "本周", sub: "线下" };
-}
-
-export default function EncounterHubHomePage() {
+export default function NeighborhoodMapPage() {
   const router = useRouter();
-  const { session, saveSession, updateCatOverride } = useMewtSession();
-  const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
+  const { userId, hydrated, setUserId } = useMewtUserId();
 
-  const [events, setEvents] = useState<HubEvent[]>([]);
-  const [agents, setAgents] = useState<RegisteredAgent[]>([]);
-  const [proposals, setProposals] = useState<EnrichedProposal[]>([]);
+  const [events, setEvents] = useState<WorldEventView[]>([]);
+  const [me, setMe] = useState<WorldUserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [dispatching, setDispatching] = useState(false);
-  const [injecting, setInjecting] = useState(false);
-  const [useCliAgent, setUseCliAgent] = useState(false);
-  const [showSkipped, setShowSkipped] = useState(false);
-  const [showDemoTools, setShowDemoTools] = useState(false);
+  const [roaming, setRoaming] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [copiedSkill, setCopiedSkill] = useState(false);
 
-  // Quick GitHub onboarding input on homepage
+  // Quick inline GitHub adopt bar for first-time visitors
   const [ghInput, setGhInput] = useState("");
-  const [ghLoading, setGhLoading] = useState(false);
-  const [ghError, setGhError] = useState<string | null>(null);
+  const [adopting, setAdopting] = useState(false);
+  const [adoptError, setAdoptError] = useState<string | null>(null);
 
-  const fetchHub = useCallback(async () => {
-    try {
-      const res = await fetch("/api/hub/state", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = await res.json();
-      setEvents(data.events || []);
-      setAgents(data.agents || []);
-      setProposals(data.proposals || []);
-    } catch {
-      // silent retry
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const fetchWorld = useCallback(
+    async (uid: string | null) => {
+      try {
+        const qs = uid ? `?userId=${encodeURIComponent(uid)}` : "";
+        const res = await fetch(`/api/world/state${qs}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        setEvents(data.events || []);
+        setMe(data.me || null);
+      } catch {
+        // silent retry
+      } finally {
+        setLoading(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    fetchHub();
-    const timer = setInterval(fetchHub, 2000);
+    if (!hydrated) return;
+    fetchWorld(userId);
+    const timer = setInterval(() => fetchWorld(userId), 3000);
     return () => clearInterval(timer);
-  }, [fetchHub]);
+  }, [hydrated, userId, fetchWorld]);
 
-  const cliAgent = agents.find((a) => a.id === "agt_lewis_cli_live");
-  const isCliConnected = Boolean(cliAgent && Date.now() - cliAgent.lastSeenAt < 15000);
-
-  // Strict multi-tenant resolution: always scope proposals & dispatch to current user's session!
-  const activeAgentId = useCliAgent && cliAgent
-    ? cliAgent.id
-    : session?.agentId || agents[0]?.id || "agt_lewis_demo";
-
-  const handleDispatch = async () => {
-    setDispatching(true);
+  const handleQuickGitHubAdopt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ghInput.trim()) return;
+    setAdoptError(null);
+    setAdopting(true);
     try {
-      await fetch("/api/hub/dispatch", {
+      const res = await fetch("/api/world/adopt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          agentId: activeAgentId,
-          simulateDemoAgent: !useCliAgent,
-        }),
+        body: JSON.stringify({ githubUsername: ghInput.trim() }),
       });
-      await fetchHub();
+      const data = await res.json();
+      if (!res.ok) {
+        setAdoptError(data.error || "领养失败");
+        return;
+      }
+      setUserId(data.user.id);
+      setMe(data.user);
+      setGhInput("");
+      await fetchWorld(data.user.id);
+    } catch {
+      setAdoptError("网络请求失败，请重试");
     } finally {
-      setDispatching(false);
+      setAdopting(false);
     }
   };
 
-  const handleInjectEvent = async () => {
-    setInjecting(true);
+  const handleRoam = async () => {
+    if (!me) {
+      setDrawerOpen(true);
+      return;
+    }
+    setRoaming(true);
     try {
-      await fetch("/api/hub/events", { method: "POST" });
-      await fetchHub();
+      await fetch("/api/world/roam", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: me.id }),
+      });
+      await fetchWorld(me.id);
     } finally {
-      setInjecting(false);
+      setRoaming(false);
     }
   };
 
-  const handleReset = async () => {
-    await fetch("/api/hub/reset", { method: "POST" });
-    setShowSkipped(false);
-    setGhInput("");
-    setGhError(null);
-    await fetchHub();
+  const handleAttendanceAction = async (
+    e: React.MouseEvent,
+    eventId: string,
+    state: "joined" | "declined"
+  ) => {
+    e.stopPropagation();
+    if (!me) {
+      setDrawerOpen(true);
+      return;
+    }
+    await fetch("/api/world/attendance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: me.id, eventId, state }),
+    });
+    await fetchWorld(me.id);
   };
 
   const handleCopySkill = () => {
-    const url = `${window.location.origin}/skill.md`;
-    navigator.clipboard?.writeText(url);
+    navigator.clipboard?.writeText(`${window.location.origin}/skill.md`);
     setCopiedSkill(true);
     setTimeout(() => setCopiedSkill(false), 1800);
   };
 
-  const handleImportGitHub = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!ghInput.trim()) return;
-    setGhError(null);
-    setGhLoading(true);
-    try {
-      const res = await fetch("/api/agent/from-github", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: ghInput.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setGhError(data.error || "生成失败");
-        return;
-      }
-      saveSession({
-        participantId: data.participantId,
-        agentId: data.agent.id,
-        nickname: data.profile.displayName,
-        githubUsername: data.profile.username,
-        sourceUrl: `https://github.com/${data.profile.username}`,
-        tags: data.profile.fingerprint.tags,
-        hiddenHook: data.profile.fingerprint.hiddenHook,
-        repoNames: data.profile.repoNames,
-        catOverride: session?.catOverride || {},
-      });
-      setGhInput("");
-      await fetchHub();
-    } catch {
-      setGhError("网络异常，请重试");
-    } finally {
-      setGhLoading(false);
-    }
+  const handleResetDemo = async () => {
+    await fetch("/api/world/reset", { method: "POST" });
+    await fetchWorld(userId);
   };
 
-  const handleHumanDecision = async (
-    proposalId: string,
-    humanDecision: "accepted" | "cancelled" | "declined"
-  ) => {
-    await fetch(`/api/agent/proposals/${proposalId}/act`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ humanDecision }),
-    });
-    await fetchHub();
-  };
-
-  const agentProposals = proposals.filter((p) => p.agentId === activeAgentId);
-  const proposalByEvent = new Map(agentProposals.map((p) => [p.eventId, p]));
-
-  const skippedEvents = events.filter((e) => proposalByEvent.get(e.id)?.status === "l3_silent_skip");
-  const visibleEvents = events.filter((e) => proposalByEvent.get(e.id)?.status !== "l3_silent_skip");
-  const pendingCount = agentProposals.filter((p) => p.status === "pending_agent").length;
-  const hasDispatched = agentProposals.length > 0;
+  const joinedCount = events.filter((e) => e.myAttendance?.state === "joined").length;
+  const doorwayCount = events.filter((e) => e.myAttendance?.state === "proposed_l2").length;
+  const skippedCount = events.filter((e) => e.myAttendance?.state === "skipped_l3").length;
+  const hasRoamed = joinedCount + doorwayCount + skippedCount > 0;
 
   return (
     <div className="relative min-h-screen bg-[#f7f8f9] text-[#131517]">
-      {/* Subtle Luma-style top ambient light wash */}
+      {/* Subtle warm daylight wash */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-80"
+        className="pointer-events-none absolute inset-x-0 top-0 h-72"
         style={{
           background:
-            "radial-gradient(60% 100% at 15% 0%, rgba(251, 191, 36, 0.14) 0%, rgba(244, 114, 182, 0.06) 45%, transparent 100%)",
+            "radial-gradient(60% 100% at 20% 0%, rgba(251, 191, 36, 0.13) 0%, rgba(16, 185, 129, 0.05) 50%, transparent 100%)",
         }}
       />
 
-      {/* Unified Global Header */}
-      <SiteHeader session={session} onOpenMyProfile={() => setProfileDrawerOpen(true)} />
+      <SiteHeader me={me} onOpenMyProfile={() => setDrawerOpen(true)} />
 
-      <main className="relative mx-auto max-w-5xl px-6 pb-24 pt-6">
-        {/* Clean Luma Page Title & Single Control Row */}
-        <section className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
+      <main className="relative mx-auto max-w-6xl px-6 pb-20 pt-2">
+        {/* Compact Spatial Header + Single Action */}
+        <section className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
           <div>
-            <h1 className="text-4xl font-semibold tracking-[-0.03em] text-[#131517]">
-              本周相遇
+            <h1 className="text-3xl font-semibold tracking-[-0.03em] text-[#131517] sm:text-4xl">
+              漕河泾 · 徐汇 本周猫猫街区
             </h1>
-            <p className="mt-2 max-w-xl text-base text-[#5f6368]">
-              Mute the noise, let your cat meet first. 让你的 Personal Agent 化身猫猫先去场地里交朋友，你只管去接猫放学。
+            <p className="mt-1.5 max-w-xl text-base text-[#5f6368]">
+              不刷列表。让你的数字猫猫先走进真实的活动房间里探路交友，推开门时你只是去接猫放学。
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              disabled={dispatching || loading}
-              onClick={handleDispatch}
-              className="inline-flex items-center gap-2 rounded-full bg-[#131517] px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform duration-150 hover:bg-[#2a2e33] active:scale-[0.98] disabled:opacity-50"
-            >
-              {dispatching ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Sparkles className="h-4 w-4" />
-              )}
-              {hasDispatched ? "让猫猫再逛一圈" : "放猫猫出去逛逛"}
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={roaming || loading}
+            onClick={handleRoam}
+            className="inline-flex shrink-0 items-center gap-2 self-start rounded-full bg-[#131517] px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform duration-150 hover:bg-[#2a2e33] active:scale-[0.98] disabled:opacity-50 sm:self-auto"
+          >
+            {roaming ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Sparkles className="h-4 w-4" />
+            )}
+            {!me
+              ? "领养猫猫并去街区逛逛"
+              : hasRoamed
+              ? "让我的猫猫重新巡游街区"
+              : `放 ${me.nickname} 的猫猫去街区逛逛`}
+          </button>
         </section>
 
-        {/* Story A (Agent-First Protocol) + Story B (Hosted Web Cat) Unified Entry */}
-        <section className="mt-7 space-y-3">
-          {/* Story A: Headless Protocol for General Personal Agents */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/80 px-4 py-3 ring-1 ring-black/[0.06]">
-            <div className="flex min-w-0 items-center gap-2.5 text-sm text-[#5f6368]">
-              <Terminal className="h-4 w-4 shrink-0 text-[#131517]" />
-              <span className="truncate">
-                <strong className="font-medium text-[#131517]">已有 Personal Agent？</strong>{" "}
-                把 <code className="font-mono text-[#131517]">ping.lewiszhou.dev/skill.md</code> 丢给它，自动领养猫猫并盯活动
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleCopySkill}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-black/[0.05] px-3.5 py-1.5 text-xs font-medium text-[#131517] transition-colors duration-150 hover:bg-black/[0.1]"
-            >
-              {copiedSkill ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-              {copiedSkill ? "已复制协议" : "复制协议"}
-            </button>
-          </div>
-
-          {/* Story B: Hosted Cat Experience or Active Tenant Cat Card */}
-          {!session ? (
-            <form
-              onSubmit={handleImportGitHub}
-              className="flex flex-col gap-3 rounded-2xl bg-white p-3.5 shadow-[0_1px_2px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06] sm:flex-row sm:items-center"
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-3 pl-1">
-                <CatAvatar seed={ghInput || "Mewt"} traits="agent 眼镜" size={36} />
+        {/* Tenant Control Strip: Either Quick Adopt Bar (if logged out) OR Cat Status Summary (if logged in) */}
+        <section className="mt-5">
+          {!me ? (
+            <div className="flex flex-col gap-3 rounded-2xl bg-white p-3.5 shadow-[0_1px_2px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06] md:flex-row md:items-center md:justify-between">
+              <form
+                onSubmit={handleQuickGitHubAdopt}
+                className="flex min-w-0 flex-1 items-center gap-3 pl-1"
+              >
+                <CatAvatar seed={ghInput || "Mewt"} traits="agent 眼镜" size={34} />
                 <input
                   type="text"
                   value={ghInput}
                   onChange={(e) => setGhInput(e.target.value)}
-                  placeholder="还没有常驻 Agent？输入 GitHub ID（如 LewisZhouCC），在网页领养你的猫猫"
+                  placeholder="输入 GitHub ID（如 LewisZhouCC）3 秒生成你的猫猫，或点右侧写一句话领养"
                   className="w-full bg-transparent text-sm text-[#131517] placeholder:text-[#8c9196] focus:outline-none"
                 />
-              </div>
-              <button
-                type="submit"
-                disabled={ghLoading || !ghInput.trim()}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-black/[0.06] px-4 py-2 text-sm font-medium text-[#131517] transition-colors duration-150 hover:bg-black/[0.11] disabled:opacity-40"
-              >
-                {ghLoading ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    正在读取信息源…
-                  </>
-                ) : (
-                  "领养我的猫猫"
-                )}
-              </button>
-            </form>
-          ) : (
-            (() => {
-              const catTraits = session.tags.join(" ");
-              const style = deriveCatStyle(session.nickname, catTraits, session.catOverride);
-              return (
-                <div className="flex flex-col justify-between gap-4 rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06] sm:flex-row sm:items-center">
-                  <div className="flex items-start gap-4">
-                    <div className="shrink-0 rounded-2xl bg-[#f7f8f9] p-1.5">
-                      <CatAvatar
-                        seed={session.nickname}
-                        traits={catTraits}
-                        override={session.catOverride}
-                        size={56}
-                        walking
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="text-base font-semibold text-[#131517]">
-                          {session.nickname} 的数字猫猫
-                        </span>
-                        <span className="text-sm text-[#8c9196]">
-                          {style.coatName} · {style.accessoryLabel}
-                          {session.githubUsername ? ` · GitHub @${session.githubUsername}` : ""}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-sm text-[#131517]">
-                        {session.tags.join(" · ")}
-                      </p>
-                      <p className="mt-1 text-sm text-[#5f6368]">
-                        {session.hiddenHook}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setProfileDrawerOpen(true)}
-                    className="shrink-0 self-end rounded-full bg-black/[0.05] px-3.5 py-1.5 text-xs font-medium text-[#131517] transition-colors duration-150 hover:bg-black/[0.1] sm:self-center"
-                  >
-                    管理我的猫猫与日程
-                  </button>
-                </div>
-              );
-            })()
-          )}
-          {ghError && <p className="mt-2 pl-2 text-sm text-red-600">{ghError}</p>}
-          {pendingCount > 0 && (
-            <p className="pl-2 text-sm text-[#5f6368]">
-              已推送给你的终端 Personal Agent，正在等待本地日历校验（{pendingCount}）…
-            </p>
-          )}
-        </section>
+                <button
+                  type="submit"
+                  disabled={adopting || !ghInput.trim()}
+                  className="shrink-0 rounded-full bg-[#131517] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#2a2e33] disabled:opacity-40"
+                >
+                  {adopting ? "读取中…" : "连接 GitHub"}
+                </button>
+              </form>
 
-        {/* Luma Signature Timeline + White Cards with 1:1 Cover & Attending Cats */}
-        <section className="mt-8">
-          {loading ? (
-            <div className="flex h-48 items-center justify-center">
-              <Loader2 className="h-5 w-5 animate-spin text-[#5f6368]" />
+              <div className="flex shrink-0 items-center gap-2 border-t border-black/[0.06] pt-2.5 md:border-l md:border-t-0 md:pl-4 md:pt-0">
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(true)}
+                  className="rounded-full bg-black/[0.05] px-3 py-1.5 text-xs font-medium text-[#131517] hover:bg-black/[0.1]"
+                >
+                  一句话领养
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopySkill}
+                  className="inline-flex items-center gap-1 rounded-full bg-black/[0.05] px-3 py-1.5 text-xs font-medium text-[#5f6368] hover:text-[#131517]"
+                >
+                  {copiedSkill ? <Check className="h-3 w-3 text-emerald-600" /> : <Terminal className="h-3 w-3" />}
+                  {copiedSkill ? "已复制 /skill.md" : "Agent 协议接入"}
+                </button>
+              </div>
             </div>
           ) : (
-            <div className="space-y-6">
-              {visibleEvents.map((evt) => {
-                const date = getDateBadge(evt.timeLabel);
-                const p = proposalByEvent.get(evt.id);
-                const isL1 = p?.status === "l1_auto_booked";
-                const isL2 = p?.status === "l2_need_confirm";
-                const isCancelled =
-                  p?.humanDecision === "cancelled" || p?.humanDecision === "declined";
-                const isConfirmed = p?.humanDecision === "accepted";
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 shadow-[0_1px_2px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06]">
+              <div className="flex items-center gap-3 text-sm">
+                <CatAvatar
+                  seed={me.nickname}
+                  traits={me.fingerprint.tags.join(" ")}
+                  override={me.catConfig}
+                  size={34}
+                />
+                <div>
+                  <span className="font-semibold text-[#131517]">{me.nickname} 的猫猫</span>
+                  <span className="ml-2 text-[#5f6368]">
+                    {hasRoamed
+                      ? `已进驻 ${joinedCount} 个房间${
+                          doorwayCount > 0 ? ` · ${doorwayCount} 个房间在门口等你点头` : ""
+                        }${skippedCount > 0 ? ` · 已跳过 ${skippedCount} 个撞期房间` : ""}`
+                      : `特征：${me.fingerprint.tags.join(" · ")}（点击右上角按钮放它去逛街区）`}
+                  </span>
+                </div>
+              </div>
 
-                const baseCats = EVENT_RESIDENT_CATS[evt.lens] || EVENT_RESIDENT_CATS.hackathon;
-                const myCatJoined = isConfirmed && !isCancelled;
-                const displayCats = myCatJoined
-                  ? [
-                      {
-                        name: `${session?.nickname || "你"} (我)`,
-                        traits: session?.tags.join(" ") || "agent 眼镜",
-                      },
-                      ...baseCats,
-                    ]
-                  : baseCats;
+              <div className="flex items-center gap-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(true)}
+                  className="font-medium text-[#131517] underline underline-offset-4 hover:opacity-70"
+                >
+                  装扮猫猫 / 查看日程
+                </button>
+              </div>
+            </div>
+          )}
+          {adoptError && <p className="mt-1.5 pl-2 text-xs text-red-600">{adoptError}</p>}
+        </section>
 
-                const coverSrc = COVER_BY_LENS[evt.lens] || "/events/hackathon.jpg";
+        {/* THE LIVING 2x2 NEIGHBORHOOD ROOMS MAP (Zero boring text list!) */}
+        <section className="mt-6">
+          {loading ? (
+            <div className="flex h-80 items-center justify-center">
+              <Loader2 className="h-6 w-6 animate-spin text-[#5f6368]" />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+              {events.map((evt) => {
+                const att = evt.myAttendance;
+                const isJoined = att?.state === "joined";
+                const isDoorway = att?.state === "proposed_l2";
+                const isSkipped = att?.state === "skipped_l3" || att?.state === "declined";
 
                 return (
-                  <div
+                  <article
                     key={evt.id}
-                    className="grid grid-cols-1 gap-3 sm:grid-cols-[108px_1fr] sm:gap-6"
+                    onClick={() => router.push(`/events/${evt.slug}`)}
+                    className={`group flex cursor-pointer flex-col justify-between rounded-3xl bg-white p-5 shadow-[0_1px_3px_rgba(19,21,23,0.04),0_12px_28px_-14px_rgba(19,21,23,0.09)] ring-1 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_36px_-14px_rgba(19,21,23,0.14)] ${
+                      isJoined
+                        ? "ring-emerald-500/45"
+                        : isDoorway
+                        ? "ring-amber-400/70"
+                        : "ring-black/[0.06]"
+                    } ${isSkipped ? "opacity-55 hover:opacity-90" : "opacity-100"}`}
                   >
-                    {/* Left Timeline Date Column */}
-                    <div className="pt-1 sm:text-left">
-                      <div className="text-base font-semibold text-[#131517]">{date.day}</div>
-                      <div className="text-sm text-[#8c9196]">{date.sub}</div>
+                    {/* Room Header */}
+                    <div className="mb-3.5 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#8c9196]">
+                          <span>{evt.timeLabel}</span>
+                          <span>·</span>
+                          <span>{SOURCE_LABEL[evt.source]}</span>
+                          <span>·</span>
+                          <span className="tabular-nums font-medium text-[#5f6368]">
+                            {evt.costCny === 0 ? "免费" : `AA ¥${evt.costCny}`}
+                          </span>
+                        </div>
+                        <h2 className="mt-1 truncate text-lg font-semibold tracking-tight text-[#131517]">
+                          {evt.title}
+                        </h2>
+                        <div className="mt-0.5 flex items-center gap-1 text-xs text-[#5f6368]">
+                          <MapPin className="h-3 w-3 shrink-0 text-[#8c9196]" />
+                          <span className="truncate">{evt.location}</span>
+                        </div>
+                      </div>
+
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#f7f8f9] px-3 py-1.5 text-xs font-medium text-[#131517] transition-colors group-hover:bg-[#131517] group-hover:text-white">
+                        推门进场
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </span>
                     </div>
 
-                    {/* Right Pure White Luma Card */}
-                    <article
-                      className={`rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(19,21,23,0.04),0_8px_24px_-12px_rgba(19,21,23,0.08)] ring-1 ring-black/[0.05] transition-opacity duration-200 ${
-                        isCancelled ? "opacity-55" : "opacity-100"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-5">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2 text-sm text-[#8c9196]">
-                            <span>{evt.timeLabel}</span>
-                            <span>·</span>
-                            <span>{SOURCE_LABEL[evt.source]}</span>
-                            <span>·</span>
-                            <span className="tabular-nums">
-                              {evt.costCny === 0 ? "免费" : `AA ¥${evt.costCny}`}
-                            </span>
-                          </div>
+                    {/* LIVE MINIATURE ROOM PLAYGROUND */}
+                    <AgentPlayground
+                      cats={evt.joinedCats}
+                      venueType={evt.venueType}
+                      venueLabel={evt.location}
+                      myUserId={me?.id || null}
+                      compact
+                    />
 
-                          <h2 className="mt-1.5 text-xl font-semibold leading-snug tracking-tight text-[#131517]">
-                            {evt.title}
-                          </h2>
-
-                          <div className="mt-2 flex items-center gap-1.5 text-sm text-[#5f6368]">
-                            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#8c9196]" />
-                            <span className="truncate">{evt.location}</span>
-                          </div>
-
-                          {/* Attending Cats Row — Personal Agent Avatars */}
-                          <div className="mt-4 flex flex-wrap items-center gap-3">
-                            <div className="flex items-center -space-x-2">
-                              {displayCats.slice(0, 5).map((cat) => (
-                                <div
-                                  key={cat.name}
-                                  title={cat.name}
-                                  className="rounded-full bg-[#f7f8f9] p-0.5 ring-2 ring-white"
-                                >
-                                  <CatAvatar seed={cat.name} traits={cat.traits} size={30} />
-                                </div>
-                              ))}
-                            </div>
-                            <span className="text-sm text-[#5f6368]">
-                              {displayCats
-                                .slice(0, 2)
-                                .map((c) => c.name)
-                                .join("、")}
-                              等 {displayCats.length} 只猫猫在场
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* 1:1 Square Editorial Event Cover */}
-                        <Link
-                          href={`/stage?event=${evt.slug}`}
-                          className="group relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-[#eef0f2] sm:h-28 sm:w-28"
-                        >
-                          <img
-                            src={coverSrc}
-                            alt={evt.title}
-                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          />
-                        </Link>
-                      </div>
-
-                      {/* Agent Decision & Action Footer */}
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-black/[0.06] pt-3.5 text-sm">
-                        {!p && (
-                          <>
-                            <span className="text-[#8c9196]">等待你的 Agent 评估</span>
-                            <Link
-                              href={`/stage?event=${evt.slug}`}
-                              className="inline-flex items-center gap-1 font-medium text-[#131517] transition-opacity duration-150 hover:opacity-70"
+                    {/* Spatial Status & Action Bar Under the Room */}
+                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 pt-1 text-sm">
+                      {isJoined ? (
+                        <>
+                          <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+                            <Check className="h-4 w-4" />
+                            你的猫猫已在房间里（共 {evt.joinedCats.length} 只猫猫）
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              downloadHubEventIcs({
+                                title: evt.title,
+                                startIso: evt.startIso,
+                                location: evt.location,
+                                whyMatch: att?.whyMatch || evt.summary,
+                                source: SOURCE_LABEL[evt.source],
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[#131517] hover:opacity-70"
+                          >
+                            <CalendarPlus className="h-3.5 w-3.5" />
+                            写入日历
+                          </button>
+                        </>
+                      ) : isDoorway ? (
+                        <>
+                          <span className="text-xs font-medium text-amber-800">
+                            猫猫在门口等你点头：本时段空闲，需 AA ¥{evt.costCny}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={(e) => handleAttendanceAction(e, evt.id, "declined")}
+                              className="inline-flex items-center gap-0.5 rounded-full px-2.5 py-1 text-xs text-[#5f6368] hover:bg-black/[0.05]"
                             >
-                              进入猫猫游乐场
-                              <ArrowUpRight className="h-4 w-4" />
-                            </Link>
-                          </>
-                        )}
-
-                        {p && p.status === "pending_agent" && (
-                          <span className="text-[#5f6368]">已推送给终端 Agent，等待本地日历校验…</span>
-                        )}
-
-                        {p && (isL1 || isL2) && isCancelled && (
-                          <span className="text-[#8c9196]">已取消，偏好已同步给你的 Agent</span>
-                        )}
-
-                        {p && (isL1 || isL2) && !isCancelled && isConfirmed && (
-                          <>
-                            <div className="flex items-center gap-2 font-medium text-emerald-700">
-                              <Check className="h-4 w-4" />
-                              <span>
-                                {isL1
-                                  ? "Agent 已替你自动报名，你的猫猫已入场"
-                                  : "已确认赴约，你的猫猫已入场"}
-                              </span>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-4">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  downloadHubEventIcs({
-                                    title: evt.title,
-                                    startIso: evt.startIso,
-                                    location: evt.location,
-                                    whyMatch: p.whyMatch,
-                                    source: SOURCE_LABEL[evt.source],
-                                  })
-                                }
-                                className="inline-flex items-center gap-1.5 font-medium text-[#131517] transition-opacity duration-150 hover:opacity-70"
-                              >
-                                <CalendarPlus className="h-4 w-4" />
-                                写入日历
-                              </button>
-
-                              <Link
-                                href={`/stage?event=${evt.slug}`}
-                                className="inline-flex items-center gap-1 font-medium text-[#131517] transition-opacity duration-150 hover:opacity-70"
-                              >
-                                去游乐场看猫猫
-                                <ArrowUpRight className="h-4 w-4" />
-                              </Link>
-
-                              <button
-                                type="button"
-                                onClick={() => handleHumanDecision(p.id, "cancelled")}
-                                className="text-[#8c9196] transition-colors duration-150 hover:text-[#131517]"
-                              >
-                                取消
-                              </button>
-                            </div>
-                          </>
-                        )}
-
-                        {p && isL2 && !isCancelled && !isConfirmed && (
-                          <>
-                            <span className="text-[#5f6368]">
-                              {p.whyMatch} 本时段空闲，是否赴约？
-                            </span>
-                            <div className="flex items-center gap-3">
-                              <button
-                                type="button"
-                                onClick={() => handleHumanDecision(p.id, "declined")}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[#5f6368] transition-colors duration-150 hover:text-[#131517]"
-                              >
-                                <X className="h-4 w-4" />
-                                跳过
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleHumanDecision(p.id, "accepted")}
-                                className="inline-flex items-center gap-1.5 rounded-full bg-[#131517] px-4 py-1.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#2a2e33]"
-                              >
-                                <Check className="h-3.5 w-3.5" />
-                                我赴约（¥{evt.costCny}）
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    </article>
-                  </div>
+                              <X className="h-3.5 w-3.5" />
+                              不去
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleAttendanceAction(e, evt.id, "joined")}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#131517] px-3.5 py-1 text-xs font-medium text-white hover:bg-[#2a2e33]"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              让猫猫进场
+                            </button>
+                          </div>
+                        </>
+                      ) : isSkipped ? (
+                        <>
+                          <span className="text-xs text-[#8c9196]">
+                            {att?.agentNote || "日历撞期 · 猫猫已替你跳过"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => handleAttendanceAction(e, evt.id, "joined")}
+                            className="text-xs font-medium text-[#5f6368] underline underline-offset-4 hover:text-[#131517]"
+                          >
+                            仍然进场
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-xs text-[#5f6368]">
+                            房内已有{" "}
+                            {evt.joinedCats
+                              .slice(0, 3)
+                              .map((c) => c.nickname)
+                              .join("、")}{" "}
+                            等 {evt.joinedCats.length} 只猫猫
+                          </span>
+                          <span className="text-xs text-[#8c9196]">点击推门查看详情</span>
+                        </>
+                      )}
+                    </div>
+                  </article>
                 );
               })}
             </div>
           )}
-
-          {/* Quiet Collapsed Footer for L3 Silently Skipped Events + Hidden Demo Controls */}
-          <div className="mt-12 space-y-4 border-t border-black/[0.06] pt-6">
-            {skippedEvents.length > 0 && (
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setShowSkipped((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-sm text-[#8c9196] transition-colors duration-150 hover:text-[#131517]"
-                >
-                  <span>你的猫猫已为你静默跳过 {skippedEvents.length} 场撞期活动</span>
-                  {showSkipped ? (
-                    <ChevronUp className="h-4 w-4" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4" />
-                  )}
-                </button>
-
-                {showSkipped && (
-                  <div className="mt-3 space-y-2 text-sm text-[#5f6368]">
-                    {skippedEvents.map((evt) => {
-                      const p = proposalByEvent.get(evt.id);
-                      return (
-                        <div
-                          key={evt.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/70 px-4 py-3 ring-1 ring-black/[0.04]"
-                        >
-                          <span className="line-through text-[#8c9196]">{evt.title}</span>
-                          <span>{p?.agentNote || "本地日历撞期，已静默拦截"}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Collapsible Demo & Developer Toolbar — Out of sight by default */}
-            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#8c9196]">
-              <button
-                type="button"
-                onClick={() => setShowDemoTools((v) => !v)}
-                className="inline-flex items-center gap-1 transition-colors duration-150 hover:text-[#131517]"
-              >
-                <span>演示工具栏</span>
-                {showDemoTools ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-              </button>
-
-              {showDemoTools && (
-                <div className="flex flex-wrap items-center gap-4">
-                  <div className="inline-flex rounded-full bg-black/[0.04] p-0.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setUseCliAgent(false)}
-                      className={`rounded-full px-2.5 py-1 ${
-                        !useCliAgent ? "bg-white font-medium text-[#131517]" : "text-[#5f6368]"
-                      }`}
-                    >
-                      网页托管演示
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUseCliAgent(true)}
-                      className={`rounded-full px-2.5 py-1 ${
-                        useCliAgent ? "bg-white font-medium text-[#131517]" : "text-[#5f6368]"
-                      }`}
-                    >
-                      终端真实 Agent{isCliConnected ? " · 在线" : ""}
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleInjectEvent}
-                    disabled={injecting}
-                    className="inline-flex items-center gap-1 text-[#5f6368] hover:text-[#131517]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    模拟新活动流入
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleReset}
-                    className="inline-flex items-center gap-1 text-[#5f6368] hover:text-[#131517]"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    重置演示
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
         </section>
+
+        {/* Quiet Footer with Demo Reset */}
+        <footer className="mt-14 flex items-center justify-between border-t border-black/[0.06] pt-6 text-xs text-[#8c9196]">
+          <span>Mewt · 喵遇 — Mute the noise, let your cat meet first.</span>
+          <div className="flex items-center gap-4">
+            <Link href="/skill.md" target="_blank" className="hover:text-[#131517]">
+              /skill.md 协议
+            </Link>
+            <button
+              type="button"
+              onClick={handleResetDemo}
+              className="inline-flex items-center gap-1 hover:text-[#131517]"
+            >
+              <RotateCcw className="h-3 w-3" />
+              重置街区演示数据
+            </button>
+          </div>
+        </footer>
       </main>
 
-      {/* Global Multi-Tenant Profile Drawer */}
       <CatProfileDrawer
-        open={profileDrawerOpen}
+        open={drawerOpen}
         mode="self"
-        session={session}
-        onSaveSession={(next) => {
-          saveSession(next);
-          fetchHub();
+        me={me}
+        onAdopted={(user) => {
+          setUserId(user.id);
+          setMe(user);
+          setDrawerOpen(false);
+          fetchWorld(user.id);
         }}
-        onUpdateMyCat={updateCatOverride}
-        onClose={() => setProfileDrawerOpen(false)}
-        onSwitchEvent={(slug) => router.push(`/stage?event=${slug}`)}
+        onUpdatedMe={(user) => {
+          setMe(user);
+          fetchWorld(user.id);
+        }}
+        onLogout={() => {
+          setUserId(null);
+          setMe(null);
+          fetchWorld(null);
+        }}
+        onClose={() => setDrawerOpen(false)}
       />
     </div>
   );

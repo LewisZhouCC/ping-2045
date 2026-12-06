@@ -3,7 +3,7 @@
 import React from "react";
 
 export type CatAccessory = "glasses" | "headphones" | "scarf" | "camera" | "coffee" | "none";
-export type SceneProp = "none" | "laptop" | "racket" | "book";
+export type SceneProp = "none" | "laptop" | "racket" | "book" | "street_camera";
 
 export interface CatStyle {
   coatIndex: number;
@@ -273,6 +273,15 @@ export function CatAvatar({
           {/* Open paper book in front of cat */}
           <path d="M19 48 Q26 45 32 48 Q38 45 45 48 L45 57 Q38 54 32 57 Q26 54 19 57 Z" fill="#fffbeb" stroke="#78350f" strokeWidth="1.4" strokeLinejoin="round" />
           <line x1="32" y1="48" x2="32" y2="57" stroke="#78350f" strokeWidth="1.2" />
+        </g>
+      )}
+
+      {sceneProp === "street_camera" && (
+        <g>
+          {/* Vintage silver-black rangefinder held at chest */}
+          <rect x="24" y="45" width="16" height="10" rx="2" fill="#1e293b" stroke="#cbd5e1" strokeWidth="1.2" />
+          <rect x="24" y="45" width="16" height="3" rx="1" fill="#cbd5e1" />
+          <circle cx="32" cy="51" r="3" fill="#0f172a" stroke="#e2e8f0" strokeWidth="1.2" />
         </g>
       )}
     </svg>
