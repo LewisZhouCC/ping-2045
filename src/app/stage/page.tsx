@@ -1,51 +1,131 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import {
   ArrowLeft,
   Check,
-  CheckCircle2,
   Clock,
-  Copy,
-  Flame,
   Loader2,
   MapPin,
-  MessageSquareQuote,
   RotateCcw,
-  Terminal,
-  Zap,
+  Sparkles,
 } from "lucide-react";
 import type { Appointment, Participant } from "@/lib/types";
 import { AgentPlayground } from "@/components/AgentPlayground";
+import { CatAvatar } from "@/components/CatAvatar";
 
-function formatCountdownTo2200(): string {
-  const now = new Date();
-  const target = new Date(now);
-  target.setHours(22, 0, 0, 0);
-  const diff = target.getTime() - now.getTime();
-  if (diff <= 0) return "00:00:00";
-  const hrs = Math.floor(diff / 3600000);
-  const mins = Math.floor((diff % 3600000) / 60000);
-  const secs = Math.floor((diff % 60000) / 1000);
-  return [hrs, mins, secs].map((n) => String(n).padStart(2, "0")).join(":");
-}
+const EVENT_PRESETS: Array<{
+  slug: string;
+  title: string;
+  venue: string;
+  livePool: boolean;
+  cats: Participant[];
+}> = [
+  {
+    slug: "ship-it-sunday",
+    title: "Ship it Sunday · 漕河泾压轴场",
+    venue: "漕河泾 AI Hacker House",
+    livePool: true,
+    cats: [] as Participant[],
+  },
+  {
+    slug: "caohejing-badminton",
+    title: "漕河泾羽毛球中级双打局",
+    venue: "漕河泾体育中心 4 号场",
+    livePool: false,
+    cats: [
+      {
+        id: "b-1",
+        nickname: "阿凯",
+        appearance: "羽毛球 运动 围巾",
+        rawBio: "周四晚固定打两小时男双",
+        fingerprint: { tags: ["羽毛球", "夜场流汗", "Go后端"], vibe: "爽快", hiddenHook: "缺个能拉高远球的搭子" },
+        status: "waiting",
+        isSeed: true,
+        createdAt: 1,
+      },
+      {
+        id: "b-2",
+        nickname: "Kira",
+        appearance: "耳机 运动",
+        rawBio: "产品经理，打球不卷但认真出汗",
+        fingerprint: { tags: ["中级双打", "下班放风", "听后摇"], vibe: "松弛", hiddenHook: "打完球想喝冰美式" },
+        status: "waiting",
+        isSeed: true,
+        createdAt: 2,
+      },
+      {
+        id: "b-3",
+        nickname: "大白",
+        appearance: "眼镜 代码",
+        rawBio: "刚搬到漕河泾附近找固定球友",
+        fingerprint: { tags: ["漕河泾", "双打搭子", "极简"], vibe: "稳健", hiddenHook: "懒得在群里凑人，让 Agent 直接约" },
+        status: "waiting",
+        isSeed: true,
+        createdAt: 3,
+      },
+    ],
+  },
+  {
+    slug: "xuhui-coffee-salon",
+    title: "独立咖啡馆 · 非虚构共读夜",
+    venue: "徐汇襄阳南路 · 默白咖啡",
+    livePool: false,
+    cats: [
+      {
+        id: "c-1",
+        nickname: "Sylvia",
+        appearance: "咖啡 手冲",
+        rawBio: "评测上海独立咖啡馆浓缩萃取",
+        fingerprint: { tags: ["手冲咖啡", "非虚构阅读", "反尬聊"], vibe: "细腻", hiddenHook: "只想聊书里划线的那一段" },
+        status: "waiting",
+        isSeed: true,
+        createdAt: 1,
+      },
+      {
+        id: "c-2",
+        nickname: "Momo",
+        appearance: "读书 围巾",
+        rawBio: "独立设计师，最近在读建筑史",
+        fingerprint: { tags: ["安静工具", "设计审美", "慢社交"], vibe: "克制", hiddenHook: "讨厌破冰小游戏" },
+        status: "waiting",
+        isSeed: true,
+        createdAt: 2,
+      },
+      {
+        id: "c-3",
+        nickname: "北辰",
+        appearance: "眼镜 咖啡",
+        rawBio: "播客听众，周末常驻徐汇",
+        fingerprint: { tags: ["非虚构", "深烘美式", "独立开发"], vibe: "沉静", hiddenHook: "想听听不同行业的人怎么思考" },
+        status: "waiting",
+        isSeed: true,
+        createdAt: 3,
+      },
+    ],
+  },
+];
 
-export default function StagePage() {
+function StageContent() {
+  const searchParams = useSearchParams();
+  const initialSlug = searchParams.get("event") || "ship-it-sunday";
+  const [selectedSlug, setSelectedSlug] = useState(
+    EVENT_PRESETS.some((e) => e.slug === initialSlug) ? initialSlug : "ship-it-sunday"
+  );
+
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [llmMode, setLlmMode] = useState<"live" | "mock">("mock");
-  const [joinUrl, setJoinUrl] = useState<string>("https://ping.lewiszhou.dev");
-  const [countdown, setCountdown] = useState<string>("--:--:--");
-  const [copiedSkill, setCopiedSkill] = useState(false);
+  const [joinUrl, setJoinUrl] = useState("https://ping.lewiszhou.dev/event/ship-it-sunday");
 
   const [matching, setMatching] = useState(false);
   const [activeAppt, setActiveAppt] = useState<Appointment | null>(null);
-  const [revealedTurns, setRevealedTurns] = useState<number>(0);
-  const [cardRevealed, setCardRevealed] = useState<boolean>(false);
+  const [revealedTurns, setRevealedTurns] = useState(0);
+  const [cardRevealed, setCardRevealed] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [resetting, setResetting] = useState(false);
 
   const fetchState = useCallback(async () => {
     try {
@@ -55,52 +135,36 @@ export default function StagePage() {
       setParticipants(data.participants || []);
       setAppointments(data.appointments || []);
       setLlmMode(data.llmMode || "mock");
-
       setActiveAppt((prev) => {
         if (!prev) return data.appointments?.[0] || null;
-        const fresh = (data.appointments || []).find((a: Appointment) => a.id === prev.id);
-        return fresh || prev;
+        return (data.appointments || []).find((a: Appointment) => a.id === prev.id) || prev;
       });
     } catch {
-      // ignore transient polling errors
+      // silent retry
     }
   }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      setJoinUrl(window.location.origin);
+      setJoinUrl(`${window.location.origin}/event/ship-it-sunday`);
     }
-    setCountdown(formatCountdownTo2200());
-    const clockTimer = setInterval(() => {
-      setCountdown(formatCountdownTo2200());
-    }, 1000);
-
     fetchState();
-    const pollTimer = setInterval(fetchState, 2500);
-    return () => {
-      clearInterval(clockTimer);
-      clearInterval(pollTimer);
-    };
+    const timer = setInterval(fetchState, 2500);
+    return () => clearInterval(timer);
   }, [fetchState]);
 
-  // Progressive dramatic reveal of Agent-to-Agent dialogue
   useEffect(() => {
     if (!activeAppt) {
       setRevealedTurns(0);
       setCardRevealed(false);
       return;
     }
-
     const total = activeAppt.dialogue.length;
     if (revealedTurns < total) {
-      const t = setTimeout(() => {
-        setRevealedTurns((n) => n + 1);
-      }, 950);
+      const t = setTimeout(() => setRevealedTurns((n) => n + 1), 950);
       return () => clearTimeout(t);
     } else if (!cardRevealed) {
-      const t = setTimeout(() => {
-        setCardRevealed(true);
-      }, 500);
+      const t = setTimeout(() => setCardRevealed(true), 450);
       return () => clearTimeout(t);
     }
   }, [activeAppt, revealedTurns, cardRevealed]);
@@ -120,246 +184,219 @@ export default function StagePage() {
       setActiveAppt(data.appointment);
       await fetchState();
     } catch {
-      setError("请求失败，请检查服务状态");
+      setError("网络请求失败");
     } finally {
       setMatching(false);
     }
   };
 
   const handleReset = async () => {
-    setResetting(true);
+    await fetch("/api/stage/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ keepHumans: false }),
+    });
+    setActiveAppt(null);
+    setRevealedTurns(0);
+    setCardRevealed(false);
     setError(null);
-    try {
-      await fetch("/api/stage/reset", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ keepHumans: false }),
-      });
-      setActiveAppt(null);
-      setRevealedTurns(0);
-      setCardRevealed(false);
-      await fetchState();
-    } finally {
-      setResetting(false);
-    }
+    await fetchState();
   };
 
-  const handleCopySkill = async () => {
-    try {
-      await navigator.clipboard.writeText(`${joinUrl}/skill.md`);
-      setCopiedSkill(true);
-      setTimeout(() => setCopiedSkill(false), 2000);
-    } catch {
-      // ignore clipboard errors
-    }
-  };
-
-  const waitingParticipants = participants.filter((p) => p.status === "waiting");
-  const humanCount = participants.filter((p) => !p.isSeed).length;
+  const activePreset = EVENT_PRESETS.find((e) => e.slug === selectedSlug) || EVENT_PRESETS[0];
+  const displayedCats = activePreset.livePool ? participants : activePreset.cats;
+  const waitingCount = participants.filter((p) => p.status === "waiting").length;
 
   return (
-    <div className="min-h-screen bg-[#0a0c10] text-slate-100">
-      {/* Single-line compact stage navigation */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0a0c10]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between px-6 py-3.5">
-          <div className="flex items-center gap-5">
-            <h1 className="text-lg font-bold tracking-tight text-white">
-              Ping! 20:45
-              <span className="ml-2.5 text-sm font-normal text-slate-400">
-                漕河泾黑客松相遇大厅
-              </span>
-            </h1>
+    <div className="min-h-screen bg-[#f7f8f9] text-[#131517]">
+      {/* Minimal Luma Header */}
+      <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-5">
+        <div className="flex items-center gap-4">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm text-[#5f6368] transition-colors duration-150 hover:text-[#131517]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            返回本周相遇
+          </Link>
+          <span className="text-black/15">|</span>
+          <span className="text-base font-semibold tracking-tight text-[#131517]">
+            猫猫游乐场
+          </span>
+        </div>
 
-            <div className="hidden items-center gap-4 border-l border-white/10 pl-5 text-sm text-slate-300 md:flex">
-              <span>
-                在场真人 <strong className="tabular-nums text-amber-400">{humanCount}</strong>
-              </span>
-              <span>
-                等待撮合 <strong className="tabular-nums text-white">{waitingParticipants.length}</strong>
-              </span>
-              <span>
-                模型 <strong className="text-emerald-400">{llmMode === "live" ? "胜算云实时推理" : "本地演示"}</strong>
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-5 text-sm">
-            {/* 22:00 Ephemeral Burn Countdown */}
-            <div className="hidden items-center gap-1.5 text-amber-300 lg:flex">
-              <Flame className="h-4 w-4 text-amber-400" />
-              <span>距 22:00 散场即焚</span>
-              <span className="font-semibold tabular-nums text-white">{countdown}</span>
-            </div>
-
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-slate-300 transition-colors duration-150 hover:text-white"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              手机端
-            </Link>
-
+        {/* Event Switcher Segmented Control */}
+        <div className="inline-flex rounded-full bg-black/[0.04] p-1 text-sm">
+          {EVENT_PRESETS.map((preset) => (
             <button
+              key={preset.slug}
               type="button"
-              onClick={handleReset}
-              disabled={resetting}
-              className="inline-flex items-center gap-1.5 text-slate-400 transition-colors duration-150 hover:text-white disabled:opacity-50"
+              onClick={() => setSelectedSlug(preset.slug)}
+              className={`rounded-full px-3.5 py-1 transition-colors duration-150 ${
+                selectedSlug === preset.slug
+                  ? "bg-white font-medium text-[#131517] shadow-xs"
+                  : "text-[#5f6368] hover:text-[#131517]"
+              }`}
             >
-              <RotateCcw className="h-4 w-4" />
-              清场重置
+              {preset.title.split("·")[0].trim()}
             </button>
-          </div>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-4 text-sm text-[#5f6368]">
+          <span>{llmMode === "live" ? "胜算云实时推理" : "演示模式"}</span>
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex items-center gap-1 text-[#8c9196] transition-colors duration-150 hover:text-[#131517]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            重置
+          </button>
         </div>
       </header>
 
-      {/* Main Workspace: 2D Agent Playground (left 8 cols) + Action & Card Panel (right 4 cols) */}
-      <main className="mx-auto grid max-w-[1440px] grid-cols-1 gap-6 px-6 py-6 lg:grid-cols-12">
-        {/* Left 8 Columns: 2D Playground + Dual Entry Strip */}
-        <section className="space-y-5 lg:col-span-8">
-          <AgentPlayground
-            participants={participants}
-            activeAppt={activeAppt}
-            revealedTurns={revealedTurns}
-            cardRevealed={cardRevealed}
-          />
-
-          {/* Clean Dual-Entry Bar (Agent Protocol + Mobile QR) */}
-          <div className="grid grid-cols-1 gap-4 rounded-2xl border border-white/10 bg-[#12161e] p-5 md:grid-cols-12">
-            {/* Personal Agent Entry */}
-            <div className="flex flex-col justify-between md:col-span-7 md:border-r md:border-white/10 md:pr-5">
-              <div>
-                <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <Terminal className="h-4 w-4 text-amber-400" />
-                  自带 Personal Agent 的极客（零填表接入）
-                </div>
-                <p className="mt-1.5 text-sm text-slate-400">
-                  把协议地址直接丢给你的 Claude、Cursor 或 OpenClaw，它只会在本地按黑客松透镜抽取 3 个非敏感标签入池。
-                </p>
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0a0c10] px-3.5 py-2.5 text-sm">
-                <code className="truncate text-amber-300">{joinUrl}/skill.md</code>
-                <button
-                  type="button"
-                  onClick={handleCopySkill}
-                  className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-slate-300 transition-colors duration-150 hover:text-white"
-                >
-                  {copiedSkill ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copiedSkill ? "已复制" : "复制地址"}
-                </button>
-              </div>
+      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-6 pb-16 pt-2 lg:grid-cols-12">
+        {/* Left 8 Columns: The 2D Cat Playground */}
+        <section className="space-y-4 lg:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight text-[#131517]">
+                {activePreset.title}
+              </h1>
+              <p className="mt-0.5 text-sm text-[#5f6368]">
+                每位参会者的 Personal Agent 根据对主人的理解生成一只猫猫，替主人先在场内散步与碰瓷。
+              </p>
             </div>
 
-            {/* Mobile QR Fallback Entry */}
-            <div className="flex items-center gap-4 md:col-span-5 md:pl-1">
-              <div className="shrink-0 rounded-xl bg-white p-2">
-                <QRCodeSVG value={joinUrl} size={84} level="M" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-white">现场观众 15 秒扫码托管</div>
-                <p className="mt-1 text-sm text-slate-400">
-                  不收微信，不建档案，今晚 22:00 散场自动清空。
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Right 4 Columns: Primary Trigger + Revealed Appointment Card */}
-        <section className="flex flex-col space-y-5 lg:col-span-4">
-          <button
-            type="button"
-            disabled={matching || waitingParticipants.length < 2}
-            onClick={handleTriggerMatch}
-            className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-amber-400 px-6 py-4 text-base font-semibold text-slate-950 transition-colors duration-150 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {matching ? (
-              <>
-                <Loader2 className="h-5 w-5 animate-spin" />
-                正在派遣双 Agent 后台碰瓷…
-              </>
-            ) : (
-              <>
-                <Zap className="h-5 w-5" />
-                触发一轮 Agent 后台碰瓷
-              </>
+            {activePreset.livePool && (
+              <button
+                type="button"
+                disabled={matching || waitingCount < 2}
+                onClick={handleTriggerMatch}
+                className="inline-flex items-center gap-2 rounded-full bg-[#131517] px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform duration-150 hover:bg-[#2a2e33] active:scale-[0.98] disabled:opacity-40"
+              >
+                {matching ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                让两只猫猫碰瓷
+              </button>
             )}
-          </button>
+          </div>
 
           {error && (
-            <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+            <div className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-700 ring-1 ring-red-200">
               {error}
             </div>
           )}
 
-          {/* Revealed Deterministic Appointment Card */}
-          <div className="flex-1 rounded-2xl border border-white/10 bg-[#12161e] p-5">
-            {activeAppt && cardRevealed ? (
-              <div className="space-y-4">
-                <div className="flex items-baseline justify-between border-b border-white/10 pb-3.5">
-                  <div className="text-lg font-bold text-white">
-                    {activeAppt.userANickname}
-                    <span className="mx-2 text-amber-400">×</span>
-                    <span className="text-amber-300">{activeAppt.userBNickname}</span>
-                  </div>
-                  <div className="inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums text-amber-300">
-                    <Clock className="h-4 w-4" />
-                    {activeAppt.meetingTime}
-                  </div>
-                </div>
+          <AgentPlayground
+            participants={displayedCats}
+            activeAppt={activePreset.livePool ? activeAppt : null}
+            revealedTurns={activePreset.livePool ? revealedTurns : 0}
+            venueLabel={activePreset.venue}
+          />
+        </section>
 
-                <div className="flex items-center gap-1.5 text-sm text-slate-300">
-                  <MapPin className="h-4 w-4 shrink-0 text-slate-400" />
+        {/* Right 4 Columns: Clean White Appointment Card + Scan to Spawn Your Cat */}
+        <aside className="space-y-5 lg:col-span-4">
+          {activePreset.livePool && activeAppt && cardRevealed ? (
+            <div className="rounded-3xl bg-white p-6 shadow-[0_1px_3px_rgba(19,21,23,0.04),0_16px_40px_-16px_rgba(19,21,23,0.12)] ring-1 ring-black/[0.06]">
+              <div className="text-sm font-medium text-amber-700">刚刚敲定的线下赴约卡</div>
+
+              <div className="mt-4 flex items-center justify-center gap-4 rounded-2xl bg-[#f7f8f9] py-4">
+                <div className="flex flex-col items-center">
+                  <CatAvatar seed={activeAppt.userANickname} traits={activeAppt.userAAppearance} size={52} />
+                  <span className="mt-1 text-sm font-semibold text-[#131517]">
+                    {activeAppt.userANickname}
+                  </span>
+                </div>
+                <span className="text-sm text-[#8c9196]">×</span>
+                <div className="flex flex-col items-center">
+                  <CatAvatar seed={activeAppt.userBNickname} traits={activeAppt.userBAppearance} size={52} />
+                  <span className="mt-1 text-sm font-semibold text-[#131517]">
+                    {activeAppt.userBNickname}
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-4 space-y-1.5 text-sm text-[#5f6368]">
+                <div className="flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-[#8c9196]" />
+                  <span>{activeAppt.meetingTime}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <MapPin className="h-4 w-4 text-[#8c9196]" />
                   <span>{activeAppt.meetingSpot}</span>
                 </div>
-
-                <div className="border-l-2 border-amber-400 pl-3.5">
-                  <div className="text-xs font-medium text-amber-300">为什么他们的 Agent 决定安排见面</div>
-                  <p className="mt-1 text-sm leading-relaxed text-slate-100">
-                    {activeAppt.resonanceReason}
-                  </p>
-                </div>
-
-                <div className="border-t border-white/10 pt-3.5">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400">
-                    <MessageSquareQuote className="h-3.5 w-3.5 text-amber-400" />
-                    破冰第一句
-                  </div>
-                  <p className="mt-1 text-sm leading-relaxed text-slate-200">{activeAppt.icebreaker}</p>
-                </div>
-
-                {/* Live Mutual Confirmation Status */}
-                <div className="flex items-center justify-between border-t border-white/10 pt-3.5 text-sm">
-                  <span className={activeAppt.statusA === "accepted" ? "text-emerald-400" : "text-slate-400"}>
-                    {activeAppt.userANickname}：{activeAppt.statusA === "accepted" ? "已赴约" : "等待点头"}
-                  </span>
-                  <span className={activeAppt.statusB === "accepted" ? "text-emerald-400" : "text-slate-400"}>
-                    {activeAppt.userBNickname}：{activeAppt.statusB === "accepted" ? "已赴约" : "等待点头"}
-                  </span>
-                </div>
-
-                {activeAppt.statusA === "accepted" && activeAppt.statusB === "accepted" && (
-                  <div className="flex items-center gap-2 rounded-xl bg-emerald-500/15 px-3.5 py-2.5 text-sm font-medium text-emerald-300">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    双方已双向确认 · 穿着线索与接头暗号已发至双方手机
-                  </div>
-                )}
               </div>
-            ) : (
-              <div className="flex h-full min-h-[280px] flex-col items-center justify-center text-center">
-                <p className="text-sm font-medium text-slate-300">
-                  {activeAppt ? "两只 Agent 正在大厅中央交锋，马上交付赴约卡…" : "点击上方按钮，让两只 Agent 自动走向彼此"}
-                </p>
-                <p className="mt-1.5 text-sm text-slate-500">
-                  自动屏蔽“AI / 编程”等废话标签，只挖非显性共鸣
-                </p>
+
+              <p className="mt-4 text-sm leading-relaxed text-[#131517]">
+                {activeAppt.resonanceReason}
+              </p>
+
+              <div className="mt-4 rounded-2xl bg-[#f7f8f9] p-3.5 text-sm text-[#5f6368]">
+                <span className="font-medium text-[#131517]">破冰第一句：</span>
+                {activeAppt.icebreaker}
               </div>
-            )}
+
+              <div className="mt-4 flex items-center justify-between border-t border-black/[0.06] pt-3.5 text-sm">
+                <span className={activeAppt.statusA === "accepted" ? "text-emerald-700 font-medium" : "text-[#8c9196]"}>
+                  {activeAppt.userANickname}：{activeAppt.statusA === "accepted" ? "已赴约 ✓" : "等待点头"}
+                </span>
+                <span className={activeAppt.statusB === "accepted" ? "text-emerald-700 font-medium" : "text-[#8c9196]"}>
+                  {activeAppt.userBNickname}：{activeAppt.statusB === "accepted" ? "已赴约 ✓" : "等待点头"}
+                </span>
+              </div>
+
+              {activeAppt.statusA === "accepted" && activeAppt.statusB === "accepted" && (
+                <div className="mt-3 flex items-center justify-center gap-1.5 rounded-xl bg-emerald-50 py-2 text-sm font-medium text-emerald-700">
+                  <Check className="h-4 w-4" />
+                  双方已赴约 · 接头暗号已发至手机
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-3xl bg-white p-6 text-center shadow-[0_1px_3px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06]">
+              <div className="mx-auto flex justify-center">
+                <CatAvatar seed={activePreset.slug} traits="coffee 眼镜" size={56} />
+              </div>
+              <h2 className="mt-3 text-base font-semibold text-[#131517]">
+                {activePreset.livePool ? "点击「让两只猫猫碰瓷」" : "本场活动的猫猫已就位"}
+              </h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-[#5f6368]">
+                {activePreset.livePool
+                  ? "两只猫猫会走到场地中央聊出非显性共鸣，并直接生成确定性赴约卡。"
+                  : "切换到 Ship it Sunday 可以现场实时触发胜算云双 Agent 碰瓷。"}
+              </p>
+            </div>
+          )}
+
+          {/* Clean QR Card for Live Audience */}
+          <div className="flex items-center gap-4 rounded-3xl bg-white p-5 shadow-[0_1px_3px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06]">
+            <div className="shrink-0 rounded-xl bg-[#f7f8f9] p-2">
+              <QRCodeSVG value={joinUrl} size={84} level="M" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-[#131517]">扫码派出你的猫猫</div>
+              <p className="mt-1 text-xs leading-relaxed text-[#5f6368]">
+                15 秒填两句，你的猫猫立刻出现在左侧游乐场里。
+              </p>
+              <Link
+                href="/skill.md"
+                target="_blank"
+                className="mt-1.5 inline-block text-xs font-medium text-[#131517] underline underline-offset-4 hover:opacity-70"
+              >
+                或把 /skill.md 丢给你的 Agent
+              </Link>
+            </div>
           </div>
 
-          {/* Compact History Selector */}
-          {appointments.length > 1 && (
-            <div className="rounded-2xl border border-white/10 bg-[#12161e] p-4">
-              <div className="mb-2 text-xs font-medium text-slate-400">本场已撮合 ({appointments.length})</div>
+          {appointments.length > 1 && activePreset.livePool && (
+            <div className="rounded-2xl bg-white p-4 ring-1 ring-black/[0.05]">
+              <div className="mb-2 text-xs font-medium text-[#8c9196]">本场已成约</div>
               <div className="space-y-1.5">
                 {appointments.map((a) => (
                   <button
@@ -370,25 +407,35 @@ export default function StagePage() {
                       setRevealedTurns(a.dialogue.length);
                       setCardRevealed(true);
                     }}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors duration-150 ${
-                      activeAppt?.id === a.id
-                        ? "bg-amber-400/15 text-white"
-                        : "text-slate-300 hover:bg-white/5"
-                    }`}
+                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition-colors duration-150 hover:bg-[#f7f8f9]"
                   >
-                    <span>
+                    <span className="font-medium text-[#131517]">
                       {a.userANickname} × {a.userBNickname}
                     </span>
-                    <span className="text-xs text-slate-400">
-                      {a.statusA === "accepted" && a.statusB === "accepted" ? "已双向成约" : "待确认"}
+                    <span className="text-xs text-[#8c9196]">
+                      {a.statusA === "accepted" && a.statusB === "accepted" ? "已双向赴约" : "待确认"}
                     </span>
                   </button>
                 ))}
               </div>
             </div>
           )}
-        </section>
+        </aside>
       </main>
     </div>
+  );
+}
+
+export default function StagePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-[#f7f8f9]">
+          <Loader2 className="h-5 w-5 animate-spin text-[#5f6368]" />
+        </div>
+      }
+    >
+      <StageContent />
+    </Suspense>
   );
 }

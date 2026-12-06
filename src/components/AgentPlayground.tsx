@@ -1,220 +1,128 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Appointment, Participant } from "@/lib/types";
-
-interface AgentNode {
-  id: string;
-  x: number; // percentage 0..100
-  y: number; // percentage 0..100
-  vx: number;
-  vy: number;
-}
+import { CatAvatar, deriveCatStyle } from "@/components/CatAvatar";
 
 interface AgentPlaygroundProps {
   participants: Participant[];
   activeAppt: Appointment | null;
   revealedTurns: number;
-  cardRevealed: boolean;
+  venueLabel?: string;
 }
 
-function hashSeed(id: string): number {
-  let h = 2166136261;
+interface Coord {
+  x: number;
+  y: number;
+}
+
+function deterministicCoord(id: string, salt = 0): Coord {
+  let h = 2166136261 + salt * 131;
   for (let i = 0; i < id.length; i++) {
     h ^= id.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
-  return Math.abs(h);
+  const u1 = ((h >>> 0) % 1000) / 1000;
+  const u2 = (((h >>> 11) ^ h) >>> 0) % 1000 / 1000;
+  return {
+    x: 12 + u1 * 76,
+    y: 18 + u2 * 64,
+  };
 }
 
 export function AgentPlayground({
   participants,
   activeAppt,
   revealedTurns,
-  cardRevealed,
+  venueLabel = "漕河泾 AI Hacker House",
 }: AgentPlaygroundProps) {
-  const nodesRef = useRef<Map<string, AgentNode>>(new Map());
-  const [, setTick] = useState(0);
+  const [tick, setTick] = useState(0);
 
-  // Sync participant list into persistent spatial nodes
+  // Gentle wandering tick every 3.4s
   useEffect(() => {
-    const map = nodesRef.current;
-    const activeIds = new Set(participants.map((p) => p.id));
+    const timer = setInterval(() => {
+      setTick((t) => t + 1);
+    }, 3400);
+    return () => clearInterval(timer);
+  }, []);
 
-    for (const key of map.keys()) {
-      if (!activeIds.has(key)) map.delete(key);
-    }
+  const activeAId = activeAppt?.userAId;
+  const activeBId = activeAppt?.userBId;
 
-    participants.forEach((p) => {
-      if (!map.has(p.id)) {
-        const seed = hashSeed(p.id);
-        const angle = (seed % 360) * (Math.PI / 180);
-        const speed = 0.045 + ((seed % 7) * 0.008);
-        map.set(p.id, {
-          id: p.id,
-          x: 16 + (seed % 68),
-          y: 22 + ((seed >> 4) % 58),
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-        });
-      }
-    });
-  }, [participants]);
-
-  // Smooth physics loop respecting prefers-reduced-motion
-  useEffect(() => {
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    let rafId = 0;
-    let lastRender = 0;
-
-    const step = (now: number) => {
-      const map = nodesRef.current;
-      const focusA = activeAppt?.userAId;
-      const focusB = activeAppt?.userBId;
-
-      for (const node of map.values()) {
-        if (focusA && node.id === focusA) {
-          // Glide Agent A to left-center spotlight
-          node.x += (33 - node.x) * (prefersReduced ? 1 : 0.08);
-          node.y += (56 - node.y) * (prefersReduced ? 1 : 0.08);
-        } else if (focusB && node.id === focusB) {
-          // Glide Agent B to right-center spotlight
-          node.x += (67 - node.x) * (prefersReduced ? 1 : 0.08);
-          node.y += (56 - node.y) * (prefersReduced ? 1 : 0.08);
-        } else {
-          if (!prefersReduced) {
-            node.x += node.vx;
-            node.y += node.vy;
-
-            // Gently yield the center stage when a match is happening
-            if (focusA && focusB) {
-              const dx = node.x - 50;
-              const dy = node.y - 54;
-              const dist = Math.hypot(dx, dy);
-              if (dist < 26 && dist > 0.1) {
-                node.x += (dx / dist) * 0.35;
-                node.y += (dy / dist) * 0.35;
-              }
-            }
-
-            if (node.x < 10) {
-              node.x = 10;
-              node.vx = Math.abs(node.vx);
-            } else if (node.x > 90) {
-              node.x = 90;
-              node.vx = -Math.abs(node.vx);
-            }
-            if (node.y < 16) {
-              node.y = 16;
-              node.vy = Math.abs(node.vy);
-            } else if (node.y > 86) {
-              node.y = 86;
-              node.vy = -Math.abs(node.vy);
-            }
-          }
-        }
-      }
-
-      // Throttle React re-render to ~30fps for silky smooth CPU usage
-      if (now - lastRender > 32) {
-        lastRender = now;
-        setTick((t) => (t + 1) % 10000);
-      }
-      rafId = requestAnimationFrame(step);
-    };
-
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [activeAppt]);
-
-  const nodeA = activeAppt ? nodesRef.current.get(activeAppt.userAId) : undefined;
-  const nodeB = activeAppt ? nodesRef.current.get(activeAppt.userBId) : undefined;
-
-  const currentTurn =
+  const latestTurn =
     activeAppt && revealedTurns > 0
       ? activeAppt.dialogue[Math.min(revealedTurns - 1, activeAppt.dialogue.length - 1)]
       : null;
 
-  const isMutualConfirmed =
-    activeAppt && activeAppt.statusA === "accepted" && activeAppt.statusB === "accepted";
-
   return (
-    <div className="relative h-[540px] w-full overflow-hidden rounded-2xl border border-white/10 bg-[#0c1017]">
-      {/* Architectural floorplan grid */}
+    <div
+      className="relative h-[500px] w-full overflow-hidden rounded-3xl bg-[#fcfcfd] ring-1 ring-black/[0.06] shadow-[0_1px_3px_rgba(19,21,23,0.04),0_12px_32px_-16px_rgba(19,21,23,0.08)]"
+      style={{
+        backgroundImage: "radial-gradient(rgba(19, 21, 23, 0.07) 1px, transparent 1px)",
+        backgroundSize: "24px 24px",
+      }}
+    >
+      {/* Minimalist Architectural Floor Zones */}
+      <div className="pointer-events-none absolute left-5 top-5 rounded-2xl border border-dashed border-black/[0.08] bg-white/75 px-3.5 py-2 text-xs text-[#8c9196]">
+        窗边咖啡吧台
+      </div>
+      <div className="pointer-events-none absolute right-5 top-5 rounded-2xl border border-dashed border-black/[0.08] bg-white/75 px-3.5 py-2 text-xs text-[#8c9196]">
+        {venueLabel}
+      </div>
+      <div className="pointer-events-none absolute bottom-5 left-5 rounded-2xl border border-dashed border-black/[0.08] bg-white/75 px-3.5 py-2 text-xs text-[#8c9196]">
+        角落懒人沙发
+      </div>
+
+      {/* Central Warm Rug where two matched cats meet */}
       <div
-        className="pointer-events-none absolute inset-0 opacity-30"
-        style={{
-          backgroundImage:
-            "linear-gradient(to right, rgba(148,163,184,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.12) 1px, transparent 1px)",
-          backgroundSize: "48px 48px",
-        }}
+        className={`pointer-events-none absolute left-1/2 top-1/2 h-52 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full transition-all duration-700 ${
+          activeAppt
+            ? "bg-amber-100/75 ring-1 ring-amber-300/60"
+            : "bg-black/[0.02] ring-1 ring-black/[0.04]"
+        }`}
       />
 
-      {/* Subtle architectural venue zones */}
-      <div className="pointer-events-none absolute left-5 top-4 text-xs font-medium text-slate-400">
-        漕河泾 AI Hacker House · 虚拟相遇大厅
-      </div>
-      <div className="pointer-events-none absolute bottom-4 left-5 text-xs text-slate-500">
-        门口咖啡吧台（20:45 接头区）
-      </div>
-      <div className="pointer-events-none absolute bottom-4 right-5 text-xs text-slate-500">
-        当前透镜：黑客松（仅展示非敏感切片）
-      </div>
-
-      {/* Center encounter spotlight ring when active */}
+      {/* Soft SVG connection arc between the two chatting cats */}
       {activeAppt && (
-        <div
-          className="pointer-events-none absolute left-1/2 top-[56%] h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-400/20 bg-amber-400/[0.04]"
-          style={{
-            boxShadow: "0 0 80px rgba(245, 158, 11, 0.12)",
-          }}
-        />
-      )}
-
-      {/* Connection line between colliding Agents */}
-      {activeAppt && nodeA && nodeB && (
-        <svg className="pointer-events-none absolute inset-0 h-full w-full">
-          <line
-            x1={`${nodeA.x}%`}
-            y1={`${nodeA.y}%`}
-            x2={`${nodeB.x}%`}
-            y2={`${nodeB.y}%`}
-            stroke={isMutualConfirmed ? "#10b981" : "#f59e0b"}
-            strokeWidth={cardRevealed ? 2.5 : 1.75}
-            strokeDasharray={cardRevealed ? undefined : "6 6"}
-            opacity={0.9}
+        <svg
+          className="pointer-events-none absolute inset-0 h-full w-full"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+        >
+          <path
+            d="M 35 54 Q 50 44 65 54"
+            fill="none"
+            stroke="#d97706"
+            strokeWidth="0.45"
+            strokeDasharray="1.8 1.4"
+            opacity="0.7"
           />
         </svg>
       )}
 
-      {/* Live Dialogue Bubble Floating Above Speaking Agent */}
-      {activeAppt && currentTurn && (
-        <div
-          className="pointer-events-none absolute left-1/2 top-14 z-20 w-[86%] max-w-lg -translate-x-1/2 rounded-2xl border border-amber-400/35 bg-[#0f141e]/95 px-5 py-4 shadow-2xl"
-        >
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-amber-300">{currentTurn.speaker}</span>
-            <span className="tabular-nums text-slate-400">
-              对话 {Math.min(revealedTurns, activeAppt.dialogue.length)} / {activeAppt.dialogue.length}
-            </span>
-          </div>
-          <p className="mt-1.5 text-sm leading-relaxed text-slate-100">{currentTurn.text}</p>
-        </div>
-      )}
-
-      {/* Agent Avatars */}
+      {/* Cat Agents roaming or colliding */}
       {participants.map((p) => {
-        const pos = nodesRef.current.get(p.id);
-        if (!pos) return null;
+        const isA = p.id === activeAId;
+        const isB = p.id === activeBId;
+        const isSpotlight = isA || isB;
 
-        const isFocus =
-          activeAppt && (p.id === activeAppt.userAId || p.id === activeAppt.userBId);
-        const isSpeaking = currentTurn?.speakerId === p.id;
-        const isConfirmed = p.status === "confirmed";
-        const isMatched = p.status === "matched";
+        let pos: Coord;
+        if (isA) {
+          pos = { x: 34, y: 55 };
+        } else if (isB) {
+          pos = { x: 66, y: 55 };
+        } else {
+          pos = deterministicCoord(p.id, tick);
+        }
+
+        const catStyle = deriveCatStyle(
+          p.nickname,
+          `${p.appearance} ${p.fingerprint.tags.join(" ")}`
+        );
+        const isSpeakingNow =
+          latestTurn &&
+          ((isA && latestTurn.speakerId === activeAId) ||
+            (isB && latestTurn.speakerId === activeBId));
 
         return (
           <div
@@ -222,50 +130,53 @@ export function AgentPlayground({
             style={{
               left: `${pos.x}%`,
               top: `${pos.y}%`,
-              transform: `translate(-50%, -50%) scale(${isFocus ? 1.15 : 1})`,
-              zIndex: isFocus ? 15 : 5,
+              transform: "translate(-50%, -50%)",
+              transition: "left 1400ms cubic-bezier(0.22, 1, 0.36, 1), top 1400ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease",
             }}
-            className="absolute flex flex-col items-center transition-transform duration-200 ease-out"
+            className={`absolute flex flex-col items-center ${
+              isSpotlight ? "z-20" : activeAppt ? "z-10 opacity-45" : "z-10 opacity-100"
+            }`}
           >
-            {/* Agent Body */}
+            {/* Floating Speech Bubble over active cat */}
+            {isSpeakingNow && latestTurn && (
+              <div className="mb-2.5 w-60 rounded-2xl bg-white px-4 py-2.5 text-xs leading-relaxed text-[#131517] shadow-[0_8px_28px_-6px_rgba(19,21,23,0.16)] ring-1 ring-black/[0.06]">
+                {latestTurn.text}
+              </div>
+            )}
+
+            {/* Bespoke SVG Cat */}
             <div
-              className={`relative flex h-11 w-11 items-center justify-center rounded-full border-2 text-sm font-semibold shadow-lg transition-colors duration-200 ${
-                isConfirmed
-                  ? "border-emerald-400 bg-emerald-950/90 text-emerald-200"
-                  : isFocus
-                  ? "border-amber-400 bg-amber-950/90 text-amber-200"
-                  : !p.isSeed
-                  ? "border-amber-400/75 bg-[#181f2c] text-white"
-                  : isMatched
-                  ? "border-slate-500 bg-slate-900/80 text-slate-400"
-                  : "border-slate-600/80 bg-[#141a24] text-slate-200"
+              className={`rounded-full p-1 transition-transform duration-300 ${
+                isSpotlight ? "scale-115" : "scale-100"
               }`}
             >
-              {isSpeaking && (
-                <span className="pointer-events-none absolute -inset-1.5 rounded-full border border-amber-400/60" />
-              )}
-              <span>{p.nickname.slice(0, 2)}</span>
+              <CatAvatar
+                seed={p.nickname}
+                traits={`${p.appearance} ${p.fingerprint.tags.join(" ")}`}
+                size={isSpotlight ? 64 : 50}
+                walking={!isSpotlight}
+              />
             </div>
 
-            {/* Name & primary fingerprint tag */}
-            <div className="mt-1.5 text-center">
-              <div
-                className={`whitespace-nowrap text-xs font-medium ${
-                  isFocus || !p.isSeed ? "text-white" : "text-slate-300"
-                }`}
-              >
-                {p.nickname}
-                {!p.isSeed && <span className="ml-1 text-amber-400">· 真人</span>}
-              </div>
-              {p.fingerprint.tags[0] && (
-                <div className="max-w-[120px] truncate text-[11px] text-slate-400">
-                  {p.fingerprint.tags[0]}
-                </div>
-              )}
+            {/* Minimal Nameplate */}
+            <div className="mt-1 rounded-full bg-white/95 px-2.5 py-0.5 text-xs font-medium text-[#131517] shadow-xs ring-1 ring-black/[0.06]">
+              {p.nickname}
+              {!p.isSeed && <span className="ml-1 text-amber-600">· 真人</span>}
             </div>
+
+            {isSpotlight && (
+              <div className="mt-0.5 text-[11px] text-[#8c9196]">
+                {catStyle.coatName} · {catStyle.accessoryLabel}
+              </div>
+            )}
           </div>
         );
       })}
+
+      {/* Bottom Subtle Status Bar */}
+      <div className="pointer-events-none absolute inset-x-5 bottom-5 flex items-center justify-end text-xs text-[#8c9196]">
+        <span>当前场地共有 {participants.length} 只 Personal Agent 猫猫在场</span>
+      </div>
     </div>
   );
 }

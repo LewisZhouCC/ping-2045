@@ -1,17 +1,29 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: dark;
-  --surface-bg: #0a0c10;
-  --surface-panel: #12161e;
-  --accent-amber: #f59e0b;
+  color-scheme: light;
+  --surface-bg: #f7f8f9;
+  --surface-card: #ffffff;
+  --ink-primary: #131517;
+  --ink-secondary: #5f6368;
+  --ink-muted: #8c9196;
+  --border-subtle: rgba(19, 21, 23, 0.08);
 }
 
 body {
   background-color: var(--surface-bg);
-  color: #f1f5f9;
+  color: var(--ink-primary);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+@keyframes cat-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2.5px); }
+}
+
+.cat-bob {
+  animation: cat-float 2.8s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
