@@ -32,10 +32,14 @@ async function fetchGitHubProfile(username: string): Promise<{
   repos: GitHubRepo[];
   rateLimited: boolean;
 }> {
-  const headers = {
+  const ghToken = process.env.GITHUB_TOKEN?.trim();
+  const headers: Record<string, string> = {
     "User-Agent": "mewt-encounter-hub/1.0",
     Accept: "application/vnd.github+json",
   };
+  if (ghToken) {
+    headers.Authorization = `Bearer ${ghToken}`;
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
