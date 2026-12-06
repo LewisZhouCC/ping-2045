@@ -8,11 +8,13 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Loader2,
   MapPin,
   Plus,
   RotateCcw,
   Sparkles,
+  Terminal,
   X,
 } from "lucide-react";
 import type { EnrichedProposal, EventSource, HubEvent, RegisteredAgent } from "@/lib/hub-types";
@@ -79,6 +81,8 @@ export default function EncounterHubHomePage() {
   const [injecting, setInjecting] = useState(false);
   const [useCliAgent, setUseCliAgent] = useState(false);
   const [showSkipped, setShowSkipped] = useState(false);
+  const [showDemoTools, setShowDemoTools] = useState(false);
+  const [copiedSkill, setCopiedSkill] = useState(false);
 
   // Live GitHub -> Cat Persona state
   const [ghInput, setGhInput] = useState("");
@@ -159,6 +163,13 @@ export default function EncounterHubHomePage() {
     setGhInput("");
     setGhError(null);
     await fetchHub();
+  };
+
+  const handleCopySkill = () => {
+    const url = `${window.location.origin}/skill.md`;
+    navigator.clipboard?.writeText(url);
+    setCopiedSkill(true);
+    setTimeout(() => setCopiedSkill(false), 1800);
   };
 
   const handleImportGitHub = async (e: React.FormEvent) => {
@@ -266,8 +277,8 @@ export default function EncounterHubHomePage() {
             <h1 className="text-4xl font-semibold tracking-[-0.03em] text-[#131517]">
               本周相遇
             </h1>
-            <p className="mt-2 max-w-lg text-base text-[#5f6368]">
-              聚合 Luma、趣运动与线下活动，由你的 Personal Agent 替你派出猫猫去探路与赴约。
+            <p className="mt-2 max-w-xl text-base text-[#5f6368]">
+              Mute the noise, let your cat meet first. 让你的 Personal Agent 化身猫猫先去场地里交朋友，你只管去接猫放学。
             </p>
           </div>
 
@@ -283,13 +294,33 @@ export default function EncounterHubHomePage() {
               ) : (
                 <Sparkles className="h-4 w-4" />
               )}
-              {hasDispatched ? "同步新活动" : "让 Agent 筛选本周活动"}
+              {hasDispatched ? "让猫猫再逛一圈" : "放猫猫出去逛逛"}
             </button>
           </div>
         </section>
 
-        {/* Clean GitHub -> Personal Cat Persona Bar (Luma Minimalist White Card) */}
-        <section className="mt-7">
+        {/* Story A (Agent-First Protocol) + Story B (Hosted Web Cat) Unified Entry */}
+        <section className="mt-7 space-y-3">
+          {/* Story A: Headless Protocol for General Personal Agents */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/80 px-4 py-3 ring-1 ring-black/[0.06]">
+            <div className="flex min-w-0 items-center gap-2.5 text-sm text-[#5f6368]">
+              <Terminal className="h-4 w-4 shrink-0 text-[#131517]" />
+              <span className="truncate">
+                <strong className="font-medium text-[#131517]">已有 Personal Agent？</strong>{" "}
+                把 <code className="font-mono text-[#131517]">ping.lewiszhou.dev/skill.md</code> 丢给它，自动领养猫猫并盯活动
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopySkill}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-black/[0.05] px-3.5 py-1.5 text-xs font-medium text-[#131517] transition-colors duration-150 hover:bg-black/[0.1]"
+            >
+              {copiedSkill ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedSkill ? "已复制协议" : "复制协议"}
+            </button>
+          </div>
+
+          {/* Story B: Hosted Cat Experience for Visitors Without a Personal Agent Yet */}
           {!ghProfile ? (
             <form
               onSubmit={handleImportGitHub}
@@ -301,7 +332,7 @@ export default function EncounterHubHomePage() {
                   type="text"
                   value={ghInput}
                   onChange={(e) => setGhInput(e.target.value)}
-                  placeholder="输入 GitHub 用户名（如 LewisZhouCC），让 Agent 读懂你并生成专属猫猫"
+                  placeholder="还没有常驻 Agent？输入 GitHub ID（如 LewisZhouCC），在网页临时托管一只猫猫体验"
                   className="w-full bg-transparent text-sm text-[#131517] placeholder:text-[#8c9196] focus:outline-none"
                 />
               </div>
@@ -313,10 +344,10 @@ export default function EncounterHubHomePage() {
                 {ghLoading ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    正在读取公开仓库…
+                    正在读取信息源…
                   </>
                 ) : (
-                  "生成我的猫猫"
+                  "领养我的猫猫"
                 )}
               </button>
             </form>
@@ -367,49 +398,12 @@ export default function EncounterHubHomePage() {
             })()
           )}
           {ghError && <p className="mt-2 pl-2 text-sm text-red-600">{ghError}</p>}
+          {pendingCount > 0 && (
+            <p className="pl-2 text-sm text-[#5f6368]">
+              已推送给你的终端 Personal Agent，正在等待本地日历校验（{pendingCount}）…
+            </p>
+          )}
         </section>
-
-        {/* Subtle Agent Mode & Add-Event Row */}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] pb-4 text-sm text-[#5f6368]">
-          <div className="flex items-center gap-3">
-            <div className="inline-flex rounded-full bg-black/[0.04] p-0.5">
-              <button
-                type="button"
-                onClick={() => setUseCliAgent(false)}
-                className={`rounded-full px-3 py-1 text-sm transition-colors duration-150 ${
-                  !useCliAgent ? "bg-white font-medium text-[#131517] shadow-xs" : "text-[#5f6368]"
-                }`}
-              >
-                即时演示
-              </button>
-              <button
-                type="button"
-                onClick={() => setUseCliAgent(true)}
-                className={`rounded-full px-3 py-1 text-sm transition-colors duration-150 ${
-                  useCliAgent ? "bg-white font-medium text-[#131517] shadow-xs" : "text-[#5f6368]"
-                }`}
-              >
-                终端 Agent{isCliConnected ? " · 在线" : ""}
-              </button>
-            </div>
-
-            {pendingCount > 0 && (
-              <span className="text-sm text-[#5f6368]">
-                正在等待终端 Agent 拉取（{pendingCount}）…
-              </span>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={handleInjectEvent}
-            disabled={injecting}
-            className="inline-flex items-center gap-1 text-sm text-[#5f6368] transition-colors duration-150 hover:text-[#131517] disabled:opacity-50"
-          >
-            {injecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-            注入一条新活动
-          </button>
-        </div>
 
         {/* Luma Signature Timeline + White Cards with 1:1 Cover & Attending Cats */}
         <section className="mt-8">
@@ -620,40 +614,98 @@ export default function EncounterHubHomePage() {
             </div>
           )}
 
-          {/* Quiet Collapsed Footer for L3 Silently Skipped Events */}
-          {skippedEvents.length > 0 && (
-            <div className="mt-10 border-t border-black/[0.06] pt-6">
+          {/* Quiet Collapsed Footer for L3 Silently Skipped Events + Hidden Demo Controls */}
+          <div className="mt-12 space-y-4 border-t border-black/[0.06] pt-6">
+            {skippedEvents.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowSkipped((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-sm text-[#8c9196] transition-colors duration-150 hover:text-[#131517]"
+                >
+                  <span>你的猫猫已为你静默跳过 {skippedEvents.length} 场撞期活动</span>
+                  {showSkipped ? (
+                    <ChevronUp className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </button>
+
+                {showSkipped && (
+                  <div className="mt-3 space-y-2 text-sm text-[#5f6368]">
+                    {skippedEvents.map((evt) => {
+                      const p = proposalByEvent.get(evt.id);
+                      return (
+                        <div
+                          key={evt.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/70 px-4 py-3 ring-1 ring-black/[0.04]"
+                        >
+                          <span className="line-through text-[#8c9196]">{evt.title}</span>
+                          <span>{p?.agentNote || "本地日历撞期，已静默拦截"}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Collapsible Demo & Developer Toolbar — Out of sight by default */}
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#8c9196]">
               <button
                 type="button"
-                onClick={() => setShowSkipped((v) => !v)}
-                className="inline-flex items-center gap-1.5 text-sm text-[#8c9196] transition-colors duration-150 hover:text-[#131517]"
+                onClick={() => setShowDemoTools((v) => !v)}
+                className="inline-flex items-center gap-1 transition-colors duration-150 hover:text-[#131517]"
               >
-                <span>你的 Agent 已为你静默跳过 {skippedEvents.length} 场撞期活动</span>
-                {showSkipped ? (
-                  <ChevronUp className="h-4 w-4" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" />
-                )}
+                <span>演示工具栏</span>
+                {showDemoTools ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
               </button>
 
-              {showSkipped && (
-                <div className="mt-3 space-y-2 text-sm text-[#5f6368]">
-                  {skippedEvents.map((evt) => {
-                    const p = proposalByEvent.get(evt.id);
-                    return (
-                      <div
-                        key={evt.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/70 px-4 py-3 ring-1 ring-black/[0.04]"
-                      >
-                        <span className="line-through text-[#8c9196]">{evt.title}</span>
-                        <span>{p?.agentNote || "本地日历撞期，已静默拦截"}</span>
-                      </div>
-                    );
-                  })}
+              {showDemoTools && (
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="inline-flex rounded-full bg-black/[0.04] p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setUseCliAgent(false)}
+                      className={`rounded-full px-2.5 py-1 ${
+                        !useCliAgent ? "bg-white font-medium text-[#131517]" : "text-[#5f6368]"
+                      }`}
+                    >
+                      网页托管演示
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUseCliAgent(true)}
+                      className={`rounded-full px-2.5 py-1 ${
+                        useCliAgent ? "bg-white font-medium text-[#131517]" : "text-[#5f6368]"
+                      }`}
+                    >
+                      终端真实 Agent{isCliConnected ? " · 在线" : ""}
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleInjectEvent}
+                    disabled={injecting}
+                    className="inline-flex items-center gap-1 text-[#5f6368] hover:text-[#131517]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    模拟新活动流入
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="inline-flex items-center gap-1 text-[#5f6368] hover:text-[#131517]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    重置演示
+                  </button>
                 </div>
               )}
             </div>
-          )}
+          </div>
         </section>
       </main>
     </div>
