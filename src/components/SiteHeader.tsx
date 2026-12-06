@@ -13,7 +13,6 @@ interface SiteHeaderProps {
 export function SiteHeader({ session, onOpenMyProfile }: SiteHeaderProps) {
   const pathname = usePathname();
   const isHome = pathname === "/";
-  const isStage = pathname.startsWith("/stage");
 
   return (
     <header className="relative mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-5">
@@ -29,7 +28,7 @@ export function SiteHeader({ session, onOpenMyProfile }: SiteHeaderProps) {
         <span className="text-sm text-[#8c9196]">喵遇</span>
       </Link>
 
-      {/* Unified Center Navigation (Identical across all pages) */}
+      {/* Clean Non-Overlapping Navigation: Events Feed -> Click any event to enter its Cat Playground */}
       <nav className="flex items-center gap-6 text-sm">
         <Link
           href="/"
@@ -37,15 +36,7 @@ export function SiteHeader({ session, onOpenMyProfile }: SiteHeaderProps) {
             isHome ? "font-semibold text-[#131517]" : "text-[#5f6368] hover:text-[#131517]"
           }`}
         >
-          本周相遇
-        </Link>
-        <Link
-          href="/stage"
-          className={`transition-colors duration-150 ${
-            isStage ? "font-semibold text-[#131517]" : "text-[#5f6368] hover:text-[#131517]"
-          }`}
-        >
-          猫猫游乐场
+          活动广场
         </Link>
         <Link
           href="/skill.md"
