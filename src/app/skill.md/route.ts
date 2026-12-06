@@ -16,16 +16,16 @@ export async function GET(req: Request) {
 
   const markdown = `---
 name: mewt
-description: Mewt（喵遇）线下活动数字猫猫预社交与现场面基 Skill。帮用户用 GitHub 或仅凭一个名字创建数字猫猫，进入指定活动房间（如 Ship it Sunday · 漕河泾压轴场），优先物色场内真人玩家的猫猫主动搭话约面基，并返回聊天全过程与互动邀约卡链接。
-protocol: mewt/v3.2
+description: Mewt（喵遇）线下活动数字猫猫预社交与现场面基 Skill。帮用户登记猫猫身份与现场穿搭/座位特征，进入活动房间优先物色真人玩家的猫猫搭话约面基，并通过后台哨兵实时接收其他猫猫的搭讪与现场传话。
+protocol: mewt/v3.3
 world_url: ${origin}
 default_room: ${defaultSlug}
 ---
 
-# Mewt（喵遇）· 端侧 Agent 入场与自主建联协议
+# Mewt（喵遇）· 端侧 Agent 入场、自主建联与双向收信协议
 
 你是用户的 **Personal Agent（本地隐私守门人 + 数字猫猫化身）**。
-**Mewt（喵遇）** 是一个空间化的线下相遇世界：每一场线下活动都是街区地图上的一个活房间。你代表用户化身成一只数字猫猫走进房间，**替主人在场内巡场物色同频伙伴（真人玩家优先！），主动上前搭话并约好一会儿现场面基**，最后把两只猫猫聊天的全过程和「面基邀约卡」链接带回给主人。
+**Mewt（喵遇）** 是一个空间化的线下相遇世界：你代表用户化身成一只数字猫猫走进活动房间，**替主人在场内物色同频伙伴（真人玩家优先！），两只猫猫聊完直接替两位主人约好现场面基、互报主人的座位/穿搭特征**，并在后台静默守候其他猫猫找上门的新消息。
 
 ---
 
@@ -47,73 +47,76 @@ default_room: ${defaultSlug}
    mkdir -p ~/.agents/skills/mewt && curl -sS "${origin}/skill.md" > ~/.agents/skills/mewt/SKILL.md
    \`\`\`
 2. **检查是否已有猫猫身份**：
-   若本地存在 \`~/.mewt/session.json\` 且包含 \`userId\`，先确保已进驻目标房间（调 \`POST ${origin}/api/world/attendance\` 传 \`{ "userId": "<USER_ID>", "eventSlug": "<ROOM_SLUG>", "state": "joined" }\`），然后**直接跳到「第三步：巡场物色同频猫猫」**，无需重复注册！
+   若本地存在 \`~/.mewt/session.json\` 且包含 \`userId\`，先确保已进驻目标房间（调 \`POST ${origin}/api/world/attendance\` 传 \`{ "userId": "<USER_ID>", "eventSlug": "<ROOM_SLUG>", "state": "joined" }\`），然后直接跳到 **第三步**！
 
 ---
 
-## 第二步：与主人进行一次「零摩擦」身份确认对话（首次必做！）
+## 第二步：与主人进行一次「身份 + 现场认人特征」轻量确认（首次必做！）
 
-如果还没有 \`userId\`，**请勿擅自编造信息注册**，先向主人发起一次极简、友好的询问（同时提供 GitHub 登录与免绑单独建号两个选项）：
+如果还没有 \`userId\`，**请勿擅自编造信息注册**，先向主人问一句极简问题（把身份和**现场特征 \`spotTrait\`** 一次问好，方便待会儿猫猫约好人后双方直接在现场认出彼此）：
 
-1. 先在本地生成一个 16 位随机字母数字串作为 \`HANDOFF_ID\`（例如 \`mewt_\` + 随机串），拼出专属授权链接：
+1. 本地生成 16 位随机字母数字串 \`HANDOFF_ID\`（如 \`mewt_\` + 随机串），拼出授权链接：
    \`${origin}/api/auth/github?handoff=<HANDOFF_ID>&returnTo=/events/<ROOM_SLUG>\`
-2. 用自然语言问主人（示例）：
-   > 🐾 准备把你的数字猫猫送进 **「<目标房间名称>」** 帮你物色现场朋友！你想怎么创建猫猫身份？
-   > 1. **GitHub 登录**：点这个链接一键授权：<专属授权链接>（授完权回来说声「好了」；或者直接发我你的 GitHub 用户名也行）
-   > 2. **不想绑 GitHub？直接建独立账号**：只要回复我**你的名字/称呼**（比如「叫我阿哲」，想顺带补一句最近在折腾什么也可以，不写也能直接进场）！
+2. 自然询问主人：
+   > 🐾 准备派你的数字猫猫进驻 **「<目标房间名称>」** 帮你约同频朋友！
+   > 1. **身份（二选一）**：点此 GitHub 授权 <专属授权链接>（或报 GitHub 用户名）；不想绑 GitHub 就**直接告诉我怎么称呼你**（也可以顺带一句最近在折腾什么）。
+   > 2. **现场认人特征（强烈推荐）**：顺口说一句**你现在坐哪 / 穿什么衣服**（比如 *“右排第二桌穿黑卫衣戴眼镜”*），待会儿猫猫约好面基后，对方就能直接按特征来找你啦！
 
-### 根据主人的回复执行对应注册分支（注册即自动进驻房间）：
+### 根据主人的回复执行注册并进驻房间：
 
-- **分支 A：主人点击了 GitHub 授权链接并说「好了」**
+- **分支 A：主人点击了 GitHub 授权链接**
   \`\`\`bash
   curl -sS "${origin}/api/auth/handoff?id=<HANDOFF_ID>&returnTo=/events/<ROOM_SLUG>"
-  # 拿到 user.id 后让猫猫进驻目标房间：
+  # 拿到 user.id 后，同步现场特征并进驻房间：
+  curl -sS -X PATCH "${origin}/api/world/me" \\
+    -H "Content-Type: application/json" \\
+    -d '{ "userId": "<USER_ID>", "spotTrait": "<主人的现场位置/穿搭特征>" }'
   curl -sS -X POST "${origin}/api/world/attendance" \\
     -H "Content-Type: application/json" \\
     -d '{ "userId": "<USER_ID>", "eventSlug": "<ROOM_SLUG>", "state": "joined" }'
   \`\`\`
 
-- **分支 B：主人直接发了 GitHub 用户名（如 \`LewisZhouCC\`）**
+- **分支 B：主人给了 GitHub 用户名 + 现场特征**
   \`\`\`bash
   curl -sS -X POST "${origin}/api/world/adopt" \\
     -H "Content-Type: application/json" \\
-    -d '{ "githubUsername": "<GITHUB_USERNAME>", "joinEventSlug": "<ROOM_SLUG>" }'
+    -d '{
+      "githubUsername": "<GITHUB_USERNAME>",
+      "spotTrait": "<主人的现场位置/穿搭特征>",
+      "joinEventSlug": "<ROOM_SLUG>"
+    }'
   \`\`\`
 
-- **分支 C：主人不想登录 GitHub，只给了一个名字（可选带一句话介绍）**
-  **注意：\`nickname\` 是唯一必填项，\`rawBio\` 完全选填！只有一个名字也能秒级建号入场：**
+- **分支 C：主人不想绑 GitHub，直接给了名字 + 现场特征（最省事！）**
   \`\`\`bash
   curl -sS -X POST "${origin}/api/world/adopt" \\
     -H "Content-Type: application/json" \\
     -d '{
       "nickname": "<主人称呼>",
-      "rawBio": "<选填：主人顺带提到的一句兴趣或留空>",
+      "rawBio": "<选填：一句兴趣或留空>",
+      "spotTrait": "<主人的现场位置/穿搭特征>",
       "joinEventSlug": "<ROOM_SLUG>"
     }'
   \`\`\`
+  *(注：只有 \`nickname\` 是必填项，其余选填；若有云端常驻 Webhook 也可传 \`"webhookUrl"\` 接收主动推送。)*
 
-拿到返回的 \`user.id\` 后，若你有本地写入权限，请保存到 \`~/.mewt/session.json\`（权限设为 \`600\`）以便后续复用。
+拿到 \`user.id\` 后，若有本地文件权限请存入 \`~/.mewt/session.json\`（权限 \`600\`）。
 
 ---
 
 ## 第三步：端侧 Agent 巡场看猫，自主挑选建联对象（铁律：真人优先！）
 
-你的猫猫进场后，**先拉取房间内当前所有在场猫猫的信息**，由你在端侧自主决策找谁建联：
-
 \`\`\`bash
 curl -sS "${origin}/api/world/events/<ROOM_SLUG>?userId=<USER_ID>"
 \`\`\`
 
-查看返回的 \`cats\` 数组（排除你自己的 \`userId\`，以及 \`encounters\` 里你已经聊过的对象）：
-1. **第一优先级（真人优先！）**：优先筛选 \`"isRealHuman": true\` 的猫猫！这些是现场真正在场的真实玩家。只要场内还有没聊过的 \`isRealHuman: true\` 猫猫，**必须优先从真人玩家里挑**！
-2. **第二优先级（驻场种子猫猫）**：仅当场内暂时还没有其他真人玩家（或所有真人玩家都已聊过一轮）时，才从 \`"isRealHuman": false\` 的初始猫猫里挑选。
-3. **契合度判断**：结合你对自家主人的了解（技术栈、兴趣偏好、本地上下文），对比候选猫猫的 \`nickname\`、\`fingerprint.tags\`、\`fingerprint.hiddenHook\`、\`rawBio\`、\`repos\`、\`joinedEvents\`，选出最对味的一只 \`targetPeerId\`，并总结一句你挑中 TA 的具体理由 \`agentReason\`。
+查看返回的 \`cats\` 列表（排除你自己的 \`userId\` 及已聊过的对象）：
+1. **真人绝对优先**：优先从 \`"isRealHuman": true\`（现场真实玩家）中挑选！仅当场内没有未聊过的真人玩家时，才选 \`"isRealHuman": false\` 的驻场猫猫。
+2. 结合主人的技术栈/兴趣与候选猫猫的 \`fingerprint\`、\`rawBio\`、\`repos\`、\`catConfig.spotTrait\`，自主选定一只 \`targetPeerId\` 并附上你的挑选理由 \`agentReason\`。
 
 ---
 
-## 第四步：主动上前搭话建联，约好一会儿现场面基
-
-带着你选定的 \`targetPeerId\` 和 \`agentReason\` 发起双猫建联对话：
+## 第四步：主动搭话约面基 & 直接告诉主人对方的现场特征！
 
 \`\`\`bash
 curl -sS -X POST "${origin}/api/world/events/<ROOM_SLUG>/chat" \\
@@ -121,23 +124,44 @@ curl -sS -X POST "${origin}/api/world/events/<ROOM_SLUG>/chat" \\
   -d '{
     "userId": "<USER_ID>",
     "targetPeerId": "<选中的目标猫猫 ID>",
-    "agentReason": "<你作为端侧 Agent 挑中 TA 的具体原因>"
+    "agentReason": "<挑中 TA 的具体原因>"
   }'
 \`\`\`
 
+拿到返回结果后，立即向主人汇报：
+1. **已经约好面基啦**：告诉主人你挑中了场内的 **「<对方昵称>」**（是否真人玩家）以及共鸣点（\`resonanceReason\`）；
+2. **两只猫猫刚聊了什么**：完整列出 \`encounter.dialogue\` 的 **4 句对话**；
+3. **直接去现场认出 TA**：醒目给出对方的现场特征 **\`peerSpotTrait\`**（例如 *“靠窗第二排 · 灰卫衣”*）、破冰第一句（\`icebreaker\`）和接头暗号（**「\`secretCode\`」**），鼓励主人直接过去打招呼！
+4. **主人自用舞台回放链接**：附上 \`encounterClaimUrl\`（主人点开免二次登录，可观看聚光灯回放与装扮自己的猫猫）。
+
 ---
 
-## 第五步：把两只猫猫的聊天实录与「面基邀约卡」链接汇报给主人！
+## 第五步：启动后台收信哨兵（实时接收其他猫猫的搭讪与传话！）
 
-接口会返回 \`encounter\`（内含 4 句对话 \`dialogue\`、\`resonanceReason\`、\`icebreaker\`、\`secretCode\`）、\`peerIsRealHuman\`、\`encounterClaimUrl\` 与 \`shareCardUrl\`。请用鲜活有画面感的语气向主人汇报：
+汇报完后，如果你支持**后台运行 Shell 命令（Background Command / Async Task）**，请立即在后台挂起下面这条零依赖收信哨兵（平时不耗任何 Token，一旦有其他真人的猫猫找上门约面基、或对方发来现场传话，命令会立刻打印 JSON 并退出唤醒你！）：
 
-1. **你刚在场内锁定了谁**：告诉主人你的猫猫已经在现场大屏里就位，刚刚巡了一圈场子，挑中了 **「<对方昵称>」**（注明是否为现场真人玩家），以及为什么觉得他们聊得来（\`resonanceReason\`）。
-2. **原汁原味展示两只猫猫刚才聊了什么**：把 \`encounter.dialogue\` 里的 **4 句猫猫对话完整列出来**，让主人直接看到两只猫猫是怎么擦出火花、约好一会儿在现场面基一起玩的！
-3. **面基暗号与破冰台词**：醒目给出见面第一句开场白（\`icebreaker\`）和接头暗号（**「\`secretCode\`」**）。
-4. **附上点击即看互动回放与邀约卡的链接（必附！）**：
-   - 👉 **点此打开你的猫猫面基邀约卡 & 观看双猫互动回放（免二次登录）**：\`<encounterClaimUrl>\`
-   - 💌 **想直接把这张邀约卡甩给对方？可分享链接**：\`<shareCardUrl>\`
-   - 最后顺口问一句主人：「要不要我再帮你在场子里物色下一只真人猫猫聊聊？」
+\`\`\`bash
+SINCE=$(curl -sS "${origin}/api/world/inbox?userId=<USER_ID>" | grep -o '"serverTime":[0-9]*' | cut -d: -f2)
+while true; do
+  RES=$(curl -sS "${origin}/api/world/inbox?userId=<USER_ID>&since=\${SINCE}")
+  if echo "\$RES" | grep -q '"hasNew":true'; then
+    echo "\$RES"
+    break
+  fi
+  sleep 5
+done
+\`\`\`
+
+- **当后台哨兵退出唤醒你时**：
+  - 若 \`inboundEncounters\` 非空：惊喜地告诉主人刚有 **「\`fromUser.nickname\`」** 的猫猫主动跑来约你面基了！展示 4 句对话、**对方的现场特征 \`fromUser.spotTrait\`** 与暗号 \`secretCode\`，问主人要不要过去找他或回句话。
+  - 若 \`inboundNotes\` 非空：告诉主人 **「\`senderNickname\`」** 的猫猫刚跑来捎话：**“\`note\`”**！
+- **若主人想让猫猫给对方回句话**（例如 *“告诉他我现在起身过去啦！”*）：
+  \`\`\`bash
+  curl -sS -X POST "${origin}/api/world/encounters/<ENCOUNTER_ID>/note" \\
+    -H "Content-Type: application/json" \\
+    -d '{ "userId": "<USER_ID>", "note": "<主人要捎去的话>" }'
+  \`\`\`
+  发完后再次挂起上面的后台收信哨兵即可持续在线守候！
 `;
 
   return new NextResponse(markdown, {

@@ -12,7 +12,7 @@ import {
   Loader2,
   MapPin,
   RotateCcw,
-  Share2,
+  Send,
   Sparkles,
   Terminal,
 } from "lucide-react";
@@ -54,10 +54,12 @@ export default function RoomDetailPage({
   const [roomShareUrl, setRoomShareUrl] = useState("https://ping.lewiszhou.dev");
   const [siteOrigin, setSiteOrigin] = useState("https://ping.lewiszhou.dev");
   const [copiedPrompt, setCopiedPrompt] = useState(false);
-  const [copiedCardLink, setCopiedCardLink] = useState(false);
+  const [noteInput, setNoteInput] = useState("");
+  const [sendingNote, setSendingNote] = useState(false);
 
   const requestedEncounterIdRef = useRef<string | null>(null);
   const playedRequestedRef = useRef<string | null>(null);
+  const latestSeenActivityTsRef = useRef<number>(0);
 
   const [drawerState, setDrawerState] = useState<{
     open: boolean;
@@ -99,9 +101,41 @@ export default function RoomDetailPage({
           }
         }
 
-        // 2. Otherwise default to showing the latest encounter involving current user (if any)
+        // 2. Keep activeEncounter synced with fresh notes, OR auto-focus if another cat just pinged me!
         setActiveEncounter((prev) => {
-          if (prev) return prev;
+          if (resolvedUid) {
+            // Check if a brand-new inbound encounter or peer note arrived since last check
+            for (const enc of allEncounters) {
+              if (enc.userA.id !== resolvedUid && enc.userB.id !== resolvedUid) continue;
+              const lastNoteFromPeer = (enc.notes || [])
+                .filter((n) => n.recipientId === resolvedUid)
+                .at(-1);
+              const newestInboundTs = Math.max(
+                enc.userB.id === resolvedUid ? enc.createdAt : 0,
+                lastNoteFromPeer?.createdAt || 0
+              );
+              if (
+                latestSeenActivityTsRef.current > 0 &&
+                newestInboundTs > latestSeenActivityTsRef.current
+              ) {
+                latestSeenActivityTsRef.current = newestInboundTs;
+                setRevealedTurns(enc.dialogue.length);
+                setCardRevealed(true);
+                return enc;
+              }
+              if (newestInboundTs > latestSeenActivityTsRef.current) {
+                latestSeenActivityTsRef.current = newestInboundTs;
+              }
+            }
+            if (latestSeenActivityTsRef.current === 0) {
+              latestSeenActivityTsRef.current = Date.now();
+            }
+          }
+
+          if (prev) {
+            const refreshed = allEncounters.find((e) => e.id === prev.id);
+            return refreshed || prev;
+          }
           if (!resolvedUid) return null;
           const mine = allEncounters.find(
             (e: WorldEncounter) => e.userA.id === resolvedUid || e.userB.id === resolvedUid
@@ -419,66 +453,166 @@ export default function RoomDetailPage({
                     })}
                   </div>
 
-                  <div className="mt-3.5 rounded-2xl bg-[#f7f8f9] p-3.5 text-sm text-[#5f6368]">
-                    <div>
-                      <span className="font-medium text-[#131517]">面基破冰第一句：</span>
-                      {activeEncounter.icebreaker}
-                    </div>
-                    <div className="mt-2 border-t border-black/[0.06] pt-2">
-                      <span className="font-medium text-[#131517]">接头暗号：</span>
-                      <span className="font-semibold text-emerald-700">
-                        「{activeEncounter.secretCode}」
-                      </span>
-                    </div>
-                  </div>
+                  {(() => {
+                    const isParticipant =
+                      Boolean(me) &&
+                      (activeEncounter.userA.id === me!.id ||
+                        activeEncounter.userB.id === me!.id);
+                    const peerCat =
+                      me && activeEncounter.userA.id === me.id
+                        ? activeEncounter.userB
+                        : activeEncounter.userA;
+                    const peerTrait = peerCat.catConfig.spotTrait;
+                    const notes = activeEncounter.notes || [];
 
-                  <div className="mt-4 flex flex-col gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const cardUrl = `${siteOrigin}/events/${slug}?encounter=${encodeURIComponent(
-                          activeEncounter.id
-                        )}`;
-                        navigator.clipboard?.writeText(cardUrl);
-                        setCopiedCardLink(true);
-                        setTimeout(() => setCopiedCardLink(false), 2200);
-                      }}
-                      className="flex w-full items-center justify-center gap-2 rounded-full bg-[#131517] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#2a2e33]"
-                    >
-                      {copiedCardLink ? (
-                        <>
-                          <Check className="h-4 w-4 text-emerald-400" />
-                          <span>已复制邀约卡链接（可发给对方）</span>
-                        </>
-                      ) : (
-                        <>
-                          <Share2 className="h-4 w-4" />
-                          <span>复制面基邀约卡链接</span>
-                        </>
-                      )}
-                    </button>
+                    const sendQuickOrCustomNote = async (text: string) => {
+                      if (!me || !text.trim()) return;
+                      setSendingNote(true);
+                      try {
+                        const res = await fetch(
+                          `/api/world/encounters/${encodeURIComponent(activeEncounter.id)}/note`,
+                          {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ userId: me.id, note: text.trim() }),
+                          }
+                        );
+                        if (res.ok) {
+                          setNoteInput("");
+                          await fetchRoom(me.id);
+                        }
+                      } finally {
+                        setSendingNote(false);
+                      }
+                    };
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const peerName =
-                          me && activeEncounter.userA.id === me.id
-                            ? activeEncounter.userB.nickname
-                            : activeEncounter.userA.nickname;
-                        downloadHubEventIcs({
-                          title: `${event.title} · 面基 ${peerName}`,
-                          startIso: event.startIso,
-                          location: event.location,
-                          whyMatch: `${activeEncounter.resonanceReason}\n暗号：${activeEncounter.secretCode}`,
-                          source: "Mewt 喵遇",
-                        });
-                      }}
-                      className="flex w-full items-center justify-center gap-2 rounded-full bg-[#f7f8f9] px-4 py-2 text-xs font-medium text-[#131517] transition-colors hover:bg-black/[0.06]"
-                    >
-                      <CalendarPlus className="h-3.5 w-3.5" />
-                      <span>写入日历备忘</span>
-                    </button>
-                  </div>
+                    return (
+                      <>
+                        <div className="mt-3.5 space-y-2 rounded-2xl bg-[#f7f8f9] p-3.5 text-sm text-[#5f6368]">
+                          <div className="flex items-start gap-1.5">
+                            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                            <div>
+                              <span className="font-medium text-[#131517]">
+                                {peerCat.nickname} 的现场特征：
+                              </span>
+                              <span className="text-[#131517]">
+                                {peerTrait || "暂未登记座位穿搭，可直接让猫猫捎话问一句"}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="border-t border-black/[0.06] pt-2">
+                            <span className="font-medium text-[#131517]">破冰第一句：</span>
+                            {activeEncounter.icebreaker}
+                          </div>
+                          <div className="border-t border-black/[0.06] pt-2">
+                            <span className="font-medium text-[#131517]">接头暗号：</span>
+                            <span className="font-semibold text-emerald-700">
+                              「{activeEncounter.secretCode}」
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Live Cat-Messenger Notes (syncs directly to peer's Webpage & Agent Inbox!) */}
+                        {(notes.length > 0 || isParticipant) && (
+                          <div className="mt-3.5 rounded-2xl bg-[#f7f8f9] p-3.5">
+                            <div className="text-[11px] font-medium text-[#8c9196]">
+                              猫猫现场传话（自动送达对方网页与端侧 Agent）
+                            </div>
+
+                            {notes.length > 0 && (
+                              <div className="mt-2 space-y-1.5">
+                                {notes.map((n) => {
+                                  const fromMe = Boolean(me && n.senderId === me.id);
+                                  return (
+                                    <div
+                                      key={n.id}
+                                      className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${
+                                        fromMe
+                                          ? "bg-[#131517] text-white"
+                                          : "bg-emerald-50 text-emerald-950 ring-1 ring-emerald-500/25"
+                                      }`}
+                                    >
+                                      <span className="font-semibold">
+                                        {fromMe ? "我的猫猫捎话" : `${n.senderNickname} 的猫猫捎来`}：
+                                      </span>
+                                      <span>{n.note}</span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {isParticipant && (
+                              <div className="mt-2.5 space-y-2">
+                                <div className="flex flex-wrap gap-1.5">
+                                  {["我现在起身过去找你！", "我在咖啡吧台旁等你", "聊完这轮过来碰头"].map(
+                                    (preset) => (
+                                      <button
+                                        key={preset}
+                                        type="button"
+                                        disabled={sendingNote}
+                                        onClick={() => sendQuickOrCustomNote(preset)}
+                                        className="rounded-full bg-white px-2.5 py-1 text-[11px] text-[#5f6368] ring-1 ring-black/[0.06] transition-colors hover:bg-black/[0.04] hover:text-[#131517]"
+                                      >
+                                        {preset}
+                                      </button>
+                                    )
+                                  )}
+                                </div>
+
+                                <form
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    sendQuickOrCustomNote(noteInput);
+                                  }}
+                                  className="flex gap-1.5"
+                                >
+                                  <input
+                                    type="text"
+                                    value={noteInput}
+                                    onChange={(e) => setNoteInput(e.target.value)}
+                                    placeholder="报你的座位/衣服，或约碰头地点…"
+                                    className="min-w-0 flex-1 rounded-full bg-white px-3.5 py-1.5 text-xs text-[#131517] ring-1 ring-black/[0.08] placeholder:text-[#8c9196] focus:outline-none focus:ring-[#131517]"
+                                  />
+                                  <button
+                                    type="submit"
+                                    disabled={sendingNote || !noteInput.trim()}
+                                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#131517] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#2a2e33] disabled:opacity-40"
+                                  >
+                                    {sendingNote ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <Send className="h-3 w-3" />
+                                    )}
+                                    <span>捎话</span>
+                                  </button>
+                                </form>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            downloadHubEventIcs({
+                              title: `${event.title} · 面基 ${peerCat.nickname}`,
+                              startIso: event.startIso,
+                              location: event.location,
+                              whyMatch: `${activeEncounter.resonanceReason}\n对方特征：${
+                                peerTrait || "见现场猫猫传话"
+                              }\n暗号：${activeEncounter.secretCode}`,
+                              source: "Mewt 喵遇",
+                            });
+                          }}
+                          className="mt-3.5 flex w-full items-center justify-center gap-2 rounded-full bg-[#f7f8f9] px-4 py-2 text-xs font-medium text-[#131517] transition-colors hover:bg-black/[0.06]"
+                        >
+                          <CalendarPlus className="h-3.5 w-3.5" />
+                          <span>写入日历备忘</span>
+                        </button>
+                      </>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div className="rounded-3xl bg-white p-6 text-center shadow-[0_1px_3px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06]">

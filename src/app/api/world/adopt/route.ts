@@ -10,6 +10,7 @@ import { generateId } from "@/lib/store";
 import {
   getWorldUserProfileById,
   resolveEventIdBySlugOrId,
+  saveAgentWebhook,
   setRoomAttendance,
   upsertWorldUser,
 } from "@/lib/world-store";
@@ -86,10 +87,19 @@ export async function POST(req: Request) {
     const body = await req.json();
     const existingUserId =
       cookieUserId || (body.userId ? String(body.userId).trim() : undefined);
-    const catConfig = body.catConfig as CatConfig | undefined;
+    const spotTrait = body.spotTrait ? String(body.spotTrait).trim().slice(0, 80) : undefined;
+    const rawCatConfig = (body.catConfig as CatConfig | undefined) || {};
+    const catConfig: CatConfig | undefined =
+      spotTrait !== undefined || Object.keys(rawCatConfig).length > 0
+        ? { ...rawCatConfig, ...(spotTrait ? { spotTrait } : {}) }
+        : undefined;
     const joinSlug = body.joinEventSlug ? String(body.joinEventSlug).trim() : "";
+    const webhookUrl = body.webhookUrl ? String(body.webhookUrl).trim() : "";
 
     const maybeAutoJoinAndBuildResponse = async (userId: string) => {
+      if (webhookUrl) {
+        await saveAgentWebhook(userId, webhookUrl);
+      }
       let targetReturnTo = "/events/ship-it-sunday";
       if (joinSlug) {
         const resolved = await resolveEventIdBySlugOrId(joinSlug);

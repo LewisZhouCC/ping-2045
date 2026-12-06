@@ -276,11 +276,12 @@ ${agentReason ? `端侧 Agent 挑中对方的理由：${agentReason}\n` : ""}
 - 信息指纹：${a.fingerprint.tags.join(" / ")}
 - 隐性特点：${a.fingerprint.hiddenHook}
 - 背景：${a.rawBio || a.repos.join(", ")}
-
+${a.catConfig.spotTrait ? `- 主人现场位置/穿搭特征：${a.catConfig.spotTrait}\n` : ""}
 被搭话的猫猫 B（主人：${b.nickname}）：
 - 信息指纹：${b.fingerprint.tags.join(" / ")}
 - 隐性特点：${b.fingerprint.hiddenHook}
-- 背景：${b.rawBio || b.repos.join(", ")}`;
+- 背景：${b.rawBio || b.repos.join(", ")}
+${b.catConfig.spotTrait ? `- 主人现场位置/穿搭特征：${b.catConfig.spotTrait}\n` : ""}`;
 
   const result = await callJsonLlm<{
     dialogue: Array<{ speaker: "A" | "B"; text: string }>;

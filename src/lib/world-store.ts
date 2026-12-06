@@ -3,6 +3,7 @@ import { generateId } from "./store";
 import type {
   AttendanceState,
   CatConfig,
+  EncounterNote,
   EventSource,
   VenueType,
   WorldAttendance,
@@ -110,7 +111,7 @@ function buildSeedUsers(): WorldUser[] {
     {
       id: "seed_lin",
       nickname: "林屿",
-      catConfig: { coatIndex: 1, accessory: "camera" },
+      catConfig: { coatIndex: 1, accessory: "camera", spotTrait: "靠窗长桌最左侧 · 黑色冲锋衣配银色胶片机" },
       githubUsername: "linyu-local",
       sourceUrl: "https://github.com/linyu-local",
       repos: ["local-mem-cli", "dotfiles", "film-grain-shader"],
@@ -129,7 +130,7 @@ function buildSeedUsers(): WorldUser[] {
     {
       id: "seed_momo",
       nickname: "Momo",
-      catConfig: { coatIndex: 2, accessory: "scarf" },
+      catConfig: { coatIndex: 2, accessory: "scarf", spotTrait: "咖啡吧台高脚凳 · 米白针织衫戴细框眼镜" },
       repos: ["quiet-ui", "bauhaus-notes"],
       rawBio: "交互设计师转独立开发，觉得聊天框是最懒惰的产品形态，喜欢安静的工具和建筑史。",
       fingerprint: {
@@ -146,7 +147,7 @@ function buildSeedUsers(): WorldUser[] {
     {
       id: "seed_kai",
       nickname: "阿凯 Kai",
-      catConfig: { coatIndex: 0, accessory: "headphones" },
+      catConfig: { coatIndex: 0, accessory: "headphones", spotTrait: "右排协作桌中段 · 深灰连帽卫衣挂头戴耳机" },
       githubUsername: "kai-goroutine",
       sourceUrl: "https://github.com/kai-goroutine",
       repos: ["agent-cron", "badminton-bot", "go-raft-lite"],
@@ -310,6 +311,8 @@ interface WorldMemStore {
   events: WorldEvent[];
   attendances: WorldAttendance[];
   encounters: RawEncounterRow[];
+  notes: EncounterNote[];
+  webhooks: Map<string, string>;
 }
 
 const globalForWorld = globalThis as unknown as {
@@ -325,6 +328,8 @@ function getMemWorld(): WorldMemStore {
       events: buildSeedEvents(),
       attendances: buildSeedAttendances(),
       encounters: [],
+      notes: [],
+      webhooks: new Map(),
     };
   }
   return globalForWorld.__mewtWorldMem;
@@ -858,16 +863,30 @@ export async function getRoomDetailBySlug(
     ? attendances.find((a) => a.eventId === event.id && a.userId === meUser.id) || null
     : null;
 
-  // Load encounters for this room
+  // Load encounters & cat messenger notes for this room
   let rawEncounters: RawEncounterRow[] = [];
+  let roomNotes: EncounterNote[] = [];
   const db = await getD1();
   if (!db) {
-    rawEncounters = getMemWorld().encounters.filter((e) => e.eventId === event.id);
+    const mem = getMemWorld();
+    rawEncounters = mem.encounters.filter((e) => e.eventId === event.id);
+    roomNotes = mem.notes.filter((n) => n.eventSlug === event.slug);
   } else {
-    const res = await db
-      .prepare("SELECT * FROM world_encounters WHERE event_id = ? ORDER BY created_at DESC LIMIT 20")
-      .bind(event.id)
-      .all();
+    await ensureMessagingTables(db);
+    const [res, notesRes] = await Promise.all([
+      db
+        .prepare(
+          "SELECT * FROM world_encounters WHERE event_id = ? ORDER BY created_at DESC LIMIT 20"
+        )
+        .bind(event.id)
+        .all(),
+      db
+        .prepare(
+          "SELECT * FROM world_encounter_notes WHERE event_slug = ? ORDER BY created_at ASC"
+        )
+        .bind(event.slug)
+        .all(),
+    ]);
     rawEncounters = (res.results || []).map((r) => ({
       id: String(r.id),
       eventId: String(r.event_id),
@@ -881,11 +900,27 @@ export async function getRoomDetailBySlug(
       secretCode: String(r.secret_code || ""),
       createdAt: Number(r.created_at),
     }));
+    roomNotes = (notesRes.results || []).map((n) => ({
+      id: String(n.id),
+      encounterId: String(n.encounter_id),
+      senderId: String(n.sender_id),
+      senderNickname: String(n.sender_nickname),
+      recipientId: String(n.recipient_id),
+      eventSlug: String(n.event_slug),
+      note: String(n.note),
+      createdAt: Number(n.created_at),
+    }));
+  }
+
+  const notesByEnc = new Map<string, EncounterNote[]>();
+  for (const n of roomNotes) {
+    const arr = notesByEnc.get(n.encounterId) || [];
+    arr.push(n);
+    notesByEnc.set(n.encounterId, arr);
   }
 
   const encounters: WorldEncounter[] = [];
   for (const r of rawEncounters) {
-    // If logged in, prioritize encounters involving viewerUserId (or show public ones if viewer hasn't chatted yet)
     const userA = userMap.get(r.userAId);
     const userB = userMap.get(r.userBId);
     if (userA && userB) {
@@ -900,6 +935,7 @@ export async function getRoomDetailBySlug(
         meetingTime: r.meetingTime,
         meetingSpot: r.meetingSpot,
         secretCode: r.secretCode,
+        notes: notesByEnc.get(r.id) || [],
         createdAt: r.createdAt,
       });
     }
@@ -960,7 +996,7 @@ export async function saveWorldEncounter(params: {
       .run();
   }
 
-  return {
+  const savedEncounter: WorldEncounter = {
     id,
     eventId: params.eventId,
     userA: params.userA,
@@ -971,8 +1007,18 @@ export async function saveWorldEncounter(params: {
     meetingTime: params.meetingTime,
     meetingSpot: params.meetingSpot,
     secretCode: params.secretCode,
+    notes: [],
     createdAt,
   };
+
+  await notifyAgentWebhook(params.userB.id, {
+    type: "new_encounter",
+    fromNickname: params.userA.nickname,
+    fromSpotTrait: params.userA.catConfig.spotTrait || null,
+    encounter: savedEncounter,
+  });
+
+  return savedEncounter;
 }
 
 export async function resetWorldDemo(): Promise<void> {
@@ -983,17 +1029,327 @@ export async function resetWorldDemo(): Promise<void> {
       events: buildSeedEvents(),
       attendances: buildSeedAttendances(),
       encounters: [],
+      notes: [],
+      webhooks: new Map(),
     };
     return;
   }
 
+  await ensureMessagingTables(db);
   await db.batch([
+    db.prepare("DELETE FROM world_encounter_notes"),
     db.prepare("DELETE FROM world_encounters"),
     db.prepare("DELETE FROM world_attendances"),
     db.prepare("DELETE FROM world_users WHERE is_seed = 1"),
     db.prepare("DELETE FROM world_events"),
   ]);
   await seedWorldIntoD1(db);
+}
+
+async function ensureMessagingTables(db: D1DatabaseLike) {
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS world_encounter_notes (
+         id TEXT PRIMARY KEY,
+         encounter_id TEXT NOT NULL,
+         sender_id TEXT NOT NULL,
+         sender_nickname TEXT NOT NULL,
+         recipient_id TEXT NOT NULL,
+         event_slug TEXT NOT NULL,
+         note TEXT NOT NULL,
+         created_at INTEGER NOT NULL
+       )`
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS world_agent_webhooks (
+         user_id TEXT PRIMARY KEY,
+         webhook_url TEXT NOT NULL,
+         updated_at INTEGER NOT NULL
+       )`
+    ),
+  ]);
+}
+
+function isSafePublicWebhook(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host.startsWith("10.") ||
+      host.startsWith("192.168.") ||
+      host.endsWith(".local")
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function saveAgentWebhook(userId: string, webhookUrl: string): Promise<void> {
+  if (!isSafePublicWebhook(webhookUrl)) return;
+  const db = await getD1();
+  if (!db) {
+    getMemWorld().webhooks.set(userId, webhookUrl);
+    return;
+  }
+  await ensureMessagingTables(db);
+  await db
+    .prepare(
+      "INSERT OR REPLACE INTO world_agent_webhooks (user_id, webhook_url, updated_at) VALUES (?, ?, ?)"
+    )
+    .bind(userId, webhookUrl, Date.now())
+    .run();
+}
+
+async function notifyAgentWebhook(
+  recipientId: string,
+  payload: Record<string, unknown>
+): Promise<void> {
+  try {
+    let url: string | null = null;
+    const db = await getD1();
+    if (!db) {
+      url = getMemWorld().webhooks.get(recipientId) || null;
+    } else {
+      await ensureMessagingTables(db);
+      const row = await db
+        .prepare("SELECT webhook_url FROM world_agent_webhooks WHERE user_id = ?")
+        .bind(recipientId)
+        .first<{ webhook_url: string }>();
+      url = row?.webhook_url || null;
+    }
+    if (!url || !isSafePublicWebhook(url)) return;
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 2500);
+    await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal,
+    }).catch(() => {});
+    clearTimeout(timer);
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function addEncounterNote(params: {
+  encounterId: string;
+  senderId: string;
+  note: string;
+}): Promise<{
+  note: EncounterNote;
+  recipientId: string;
+  recipientNickname: string;
+  secretCode: string;
+} | null> {
+  const { users, events } = await loadAllCoreData();
+  const userMap = new Map(users.map((u) => [u.id, u]));
+  const eventMap = new Map(events.map((e) => [e.id, e]));
+
+  let userAId = "";
+  let userBId = "";
+  let eventId = "";
+  let secretCode = "";
+
+  const db = await getD1();
+  if (!db) {
+    const enc = getMemWorld().encounters.find((e) => e.id === params.encounterId);
+    if (!enc) return null;
+    userAId = enc.userAId;
+    userBId = enc.userBId;
+    eventId = enc.eventId;
+    secretCode = enc.secretCode;
+  } else {
+    await ensureMessagingTables(db);
+    const row = await db
+      .prepare(
+        "SELECT user_a_id, user_b_id, event_id, secret_code FROM world_encounters WHERE id = ?"
+      )
+      .bind(params.encounterId)
+      .first<Record<string, unknown>>();
+    if (!row) return null;
+    userAId = String(row.user_a_id);
+    userBId = String(row.user_b_id);
+    eventId = String(row.event_id);
+    secretCode = String(row.secret_code || "");
+  }
+
+  if (params.senderId !== userAId && params.senderId !== userBId) {
+    return null;
+  }
+
+  const recipientId = params.senderId === userAId ? userBId : userAId;
+  const sender = userMap.get(params.senderId);
+  const recipient = userMap.get(recipientId);
+  const evt = eventMap.get(eventId);
+  if (!sender || !recipient || !evt) return null;
+
+  const savedNote: EncounterNote = {
+    id: generateId("note"),
+    encounterId: params.encounterId,
+    senderId: sender.id,
+    senderNickname: sender.nickname,
+    recipientId: recipient.id,
+    eventSlug: evt.slug,
+    note: params.note,
+    createdAt: Date.now(),
+  };
+
+  if (!db) {
+    getMemWorld().notes.push(savedNote);
+  } else {
+    await db
+      .prepare(
+        `INSERT INTO world_encounter_notes
+         (id, encounter_id, sender_id, sender_nickname, recipient_id, event_slug, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        savedNote.id,
+        savedNote.encounterId,
+        savedNote.senderId,
+        savedNote.senderNickname,
+        savedNote.recipientId,
+        savedNote.eventSlug,
+        savedNote.note,
+        savedNote.createdAt
+      )
+      .run();
+  }
+
+  await notifyAgentWebhook(recipient.id, {
+    type: "cat_note",
+    fromNickname: sender.nickname,
+    fromSpotTrait: sender.catConfig.spotTrait || null,
+    secretCode,
+    note: savedNote,
+  });
+
+  return {
+    note: savedNote,
+    recipientId: recipient.id,
+    recipientNickname: recipient.nickname,
+    secretCode,
+  };
+}
+
+export async function getAgentWorldInbox(
+  userId: string,
+  sinceMs = 0
+): Promise<{
+  serverTime: number;
+  hasNew: boolean;
+  inboundEncounters: Array<{
+    encounterId: string;
+    eventSlug: string;
+    eventTitle: string;
+    fromUser: { id: string; nickname: string; spotTrait?: string; tags: string[] };
+    dialogue: DialogueTurn[];
+    resonanceReason: string;
+    icebreaker: string;
+    secretCode: string;
+    createdAt: number;
+  }>;
+  inboundNotes: EncounterNote[];
+}> {
+  const serverTime = Date.now();
+  const { users, events } = await loadAllCoreData();
+  const userMap = new Map(users.map((u) => [u.id, u]));
+  const eventMap = new Map(events.map((e) => [e.id, e]));
+
+  let rawEncs: RawEncounterRow[] = [];
+  let inboundNotes: EncounterNote[] = [];
+
+  const db = await getD1();
+  if (!db) {
+    const mem = getMemWorld();
+    rawEncs = mem.encounters.filter(
+      (e) => e.userBId === userId && e.createdAt > sinceMs
+    );
+    inboundNotes = mem.notes.filter(
+      (n) => n.recipientId === userId && n.createdAt > sinceMs
+    );
+  } else {
+    await ensureMessagingTables(db);
+    const [eRes, nRes] = await Promise.all([
+      db
+        .prepare(
+          "SELECT * FROM world_encounters WHERE user_b_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 10"
+        )
+        .bind(userId, sinceMs)
+        .all(),
+      db
+        .prepare(
+          "SELECT * FROM world_encounter_notes WHERE recipient_id = ? AND created_at > ? ORDER BY created_at ASC LIMIT 20"
+        )
+        .bind(userId, sinceMs)
+        .all(),
+    ]);
+
+    rawEncs = (eRes.results || []).map((r) => ({
+      id: String(r.id),
+      eventId: String(r.event_id),
+      userAId: String(r.user_a_id),
+      userBId: String(r.user_b_id),
+      dialogue: JSON.parse(String(r.dialogue_json || "[]")) as DialogueTurn[],
+      resonanceReason: String(r.resonance_reason || ""),
+      icebreaker: String(r.icebreaker || ""),
+      meetingTime: String(r.meeting_time || ""),
+      meetingSpot: String(r.meeting_spot || ""),
+      secretCode: String(r.secret_code || ""),
+      createdAt: Number(r.created_at),
+    }));
+
+    inboundNotes = (nRes.results || []).map((n) => ({
+      id: String(n.id),
+      encounterId: String(n.encounter_id),
+      senderId: String(n.sender_id),
+      senderNickname: String(n.sender_nickname),
+      recipientId: String(n.recipient_id),
+      eventSlug: String(n.event_slug),
+      note: String(n.note),
+      createdAt: Number(n.created_at),
+    }));
+  }
+
+  const inboundEncounters = rawEncs
+    .map((r) => {
+      const from = userMap.get(r.userAId);
+      const evt = eventMap.get(r.eventId);
+      if (!from || !evt) return null;
+      return {
+        encounterId: r.id,
+        eventSlug: evt.slug,
+        eventTitle: evt.title,
+        fromUser: {
+          id: from.id,
+          nickname: from.nickname,
+          spotTrait: from.catConfig.spotTrait,
+          tags: from.fingerprint.tags,
+        },
+        dialogue: r.dialogue,
+        resonanceReason: r.resonanceReason,
+        icebreaker: r.icebreaker,
+        secretCode: r.secretCode,
+        createdAt: r.createdAt,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  return {
+    serverTime,
+    hasNew: inboundEncounters.length > 0 || inboundNotes.length > 0,
+    inboundEncounters,
+    inboundNotes,
+  };
 }
 
 export async function resolveEventIdBySlugOrId(slugOrId: string): Promise<{

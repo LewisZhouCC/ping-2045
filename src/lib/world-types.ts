@@ -7,6 +7,7 @@ export type VenueType = "hackathon" | "sports" | "salon" | "photo";
 export interface CatConfig {
   coatIndex?: number;
   accessory?: CatAccessory;
+  spotTrait?: string;
 }
 
 export interface WorldUser {
@@ -64,6 +65,17 @@ export interface WorldAttendance {
   updatedAt: number;
 }
 
+export interface EncounterNote {
+  id: string;
+  encounterId: string;
+  senderId: string;
+  senderNickname: string;
+  recipientId: string;
+  eventSlug: string;
+  note: string;
+  createdAt: number;
+}
+
 export interface WorldEncounter {
   id: string;
   eventId: string;
@@ -75,6 +87,7 @@ export interface WorldEncounter {
   meetingTime: string;
   meetingSpot: string;
   secretCode: string;
+  notes?: EncounterNote[];
   createdAt: number;
 }
 

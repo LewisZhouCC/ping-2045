@@ -11,8 +11,15 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "missing userId" }, { status: 400 });
     }
 
+    const incomingCatConfig = body.catConfig || {};
+    const spotTrait =
+      body.spotTrait !== undefined ? String(body.spotTrait).trim().slice(0, 80) : undefined;
+
     const updated = await updateWorldUserCustomization(userId, {
-      catConfig: body.catConfig,
+      catConfig: {
+        ...incomingCatConfig,
+        ...(spotTrait !== undefined ? { spotTrait } : {}),
+      },
       nickname: body.nickname,
     });
     if (!updated) {

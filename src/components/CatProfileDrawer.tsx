@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Calendar, ExternalLink, Loader2, LogOut, Sparkles, X } from "lucide-react";
+import { Calendar, Check, ExternalLink, Loader2, LogOut, MapPin, Sparkles, X } from "lucide-react";
 import type { CatConfig, WorldUserProfile } from "@/lib/world-types";
 import { GitHubMark } from "@/components/SiteHeader";
 import {
@@ -43,6 +43,9 @@ export function CatProfileDrawer({
   const [ghInput, setGhInput] = useState("");
   const [nicknameInput, setNicknameInput] = useState("");
   const [bioInput, setBioInput] = useState("");
+  const [spotTraitInput, setSpotTraitInput] = useState("");
+  const [selfSpotDraft, setSelfSpotDraft] = useState<string | null>(null);
+  const [savedSpotToast, setSavedSpotToast] = useState(false);
   const [editingGithub, setEditingGithub] = useState(false);
   const [loading, setLoading] = useState(false);
   const [savingLook, setSavingLook] = useState(false);
@@ -63,12 +66,14 @@ export function CatProfileDrawer({
           ? {
               userId: isSelf ? me?.id : undefined,
               githubUsername: ghInput.trim(),
+              spotTrait: spotTraitInput.trim() || undefined,
               catConfig: me?.catConfig,
             }
           : {
               userId: isSelf ? me?.id : undefined,
               nickname: nicknameInput.trim(),
               rawBio: bioInput.trim(),
+              spotTrait: spotTraitInput.trim() || undefined,
               catConfig: me?.catConfig,
             };
 
@@ -224,6 +229,14 @@ export function CatProfileDrawer({
               </>
             )}
 
+            <input
+              type="text"
+              value={spotTraitInput}
+              onChange={(e) => setSpotTraitInput(e.target.value)}
+              placeholder="你在现场的位置/穿搭特征（推荐，如：右排长桌 · 穿黑卫衣戴眼镜）"
+              className="w-full rounded-xl bg-[#f7f8f9] px-4 py-3 text-sm text-[#131517] ring-1 ring-black/[0.08] placeholder:text-[#8c9196] focus:outline-none focus:ring-[#131517]"
+            />
+
             {error && <p className="text-xs text-red-600">{error}</p>}
 
             <button
@@ -318,6 +331,55 @@ export function CatProfileDrawer({
         <p className="mt-4 rounded-2xl bg-[#f7f8f9] p-4 text-sm leading-relaxed text-[#131517]">
           {user.fingerprint.hiddenHook}
         </p>
+
+        {/* Physical Spot / Outfit Recognition Trait */}
+        {isSelf ? (
+          <section className="mt-5 rounded-2xl bg-[#f7f8f9] p-4">
+            <div className="flex items-center justify-between text-xs font-semibold text-[#131517]">
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="h-3.5 w-3.5 text-emerald-600" />
+                我的现场位置 / 穿搭特征（约好面基后对方可见）
+              </span>
+              {savedSpotToast && (
+                <span className="inline-flex items-center gap-0.5 text-emerald-700">
+                  <Check className="h-3 w-3" /> 已同步
+                </span>
+              )}
+            </div>
+            <div className="mt-2 flex gap-2">
+              <input
+                type="text"
+                value={selfSpotDraft ?? user.catConfig.spotTrait ?? ""}
+                onChange={(e) => setSelfSpotDraft(e.target.value)}
+                placeholder="如：靠窗第二排 · 黑框眼镜灰卫衣"
+                className="min-w-0 flex-1 rounded-xl bg-white px-3 py-2 text-xs text-[#131517] ring-1 ring-black/[0.08] placeholder:text-[#8c9196] focus:outline-none focus:ring-[#131517]"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const val = (selfSpotDraft ?? user.catConfig.spotTrait ?? "").trim();
+                  await handlePersistLook({ spotTrait: val });
+                  setSelfSpotDraft(null);
+                  setSavedSpotToast(true);
+                  setTimeout(() => setSavedSpotToast(false), 1800);
+                }}
+                className="shrink-0 rounded-xl bg-[#131517] px-3 py-2 text-xs font-medium text-white hover:bg-[#2a2e33]"
+              >
+                保存
+              </button>
+            </div>
+          </section>
+        ) : (
+          user.catConfig.spotTrait && (
+            <div className="mt-3 flex items-center gap-2 rounded-2xl bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950 ring-1 ring-emerald-500/20">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+              <span>
+                <strong className="font-semibold">TA 的现场特征：</strong>
+                {user.catConfig.spotTrait}
+              </span>
+            </div>
+          )
+        )}
 
         {/* Self-Only: D1-Persisted Cat Outfit Customizer */}
         {isSelf && (

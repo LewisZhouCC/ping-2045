@@ -85,9 +85,6 @@ export async function POST(
     });
 
     const url = new URL(req.url);
-    const shareCardUrl = `${url.origin}/events/${slug}?encounter=${encodeURIComponent(
-      encounter.id
-    )}`;
     const encounterClaimUrl = await buildClaimUrl(
       url.origin,
       userId,
@@ -96,8 +93,9 @@ export async function POST(
     return NextResponse.json({
       encounter,
       peerIsRealHuman: !peer.isSeed,
+      peerSpotTrait: peer.catConfig.spotTrait || null,
+      mySpotTrait: me.catConfig.spotTrait || null,
       roomUrl: `${url.origin}/events/${slug}`,
-      shareCardUrl,
       encounterClaimUrl,
       claimUrl: encounterClaimUrl,
     });
