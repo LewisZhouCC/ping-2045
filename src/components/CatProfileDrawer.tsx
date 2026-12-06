@@ -180,7 +180,7 @@ export function CatProfileDrawer({
                 adoptTab === "bio" ? "bg-white text-[#131517] shadow-xs" : "text-[#5f6368]"
               }`}
             >
-              一句话自述领养
+              直接起名领养
             </button>
             <button
               type="button"
@@ -211,14 +211,14 @@ export function CatProfileDrawer({
                   type="text"
                   value={nicknameInput}
                   onChange={(e) => setNicknameInput(e.target.value)}
-                  placeholder="怎么称呼你（如 阿明）"
+                  placeholder="怎么称呼你（必填，如 阿明）"
                   className="w-full rounded-xl bg-[#f7f8f9] px-4 py-3 text-sm text-[#131517] ring-1 ring-black/[0.08] placeholder:text-[#8c9196] focus:outline-none focus:ring-[#131517]"
                 />
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={bioInput}
                   onChange={(e) => setBioInput(e.target.value)}
-                  placeholder="最近在折腾什么、喜欢打什么球或看什么书…"
+                  placeholder="选填：最近在折腾什么（不填也能直接建号入场）"
                   className="w-full resize-none rounded-xl bg-[#f7f8f9] px-4 py-3 text-sm text-[#131517] ring-1 ring-black/[0.08] placeholder:text-[#8c9196] focus:outline-none focus:ring-[#131517]"
                 />
               </>
@@ -229,8 +229,7 @@ export function CatProfileDrawer({
             <button
               type="submit"
               disabled={
-                loading ||
-                (adoptTab === "github" ? !ghInput.trim() : !nicknameInput.trim() || !bioInput.trim())
+                loading || (adoptTab === "github" ? !ghInput.trim() : !nicknameInput.trim())
               }
               className="flex w-full items-center justify-center gap-2 rounded-full bg-[#131517] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#2a2e33] disabled:opacity-40"
             >

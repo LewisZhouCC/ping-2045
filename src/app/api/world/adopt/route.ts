@@ -1,12 +1,18 @@
 import { NextResponse } from "next/server";
 import {
+  buildClaimUrl,
   buildSessionCookieHeader,
   getAuthenticatedUserId,
   signSessionToken,
 } from "@/lib/auth";
 import { extractFingerprint, fetchUrlContext } from "@/lib/llm";
 import { generateId } from "@/lib/store";
-import { upsertWorldUser } from "@/lib/world-store";
+import {
+  getWorldUserProfileById,
+  resolveEventIdBySlugOrId,
+  setRoomAttendance,
+  upsertWorldUser,
+} from "@/lib/world-store";
 import type { CatConfig } from "@/lib/world-types";
 
 interface GitHubUser {
@@ -81,6 +87,30 @@ export async function POST(req: Request) {
     const existingUserId =
       cookieUserId || (body.userId ? String(body.userId).trim() : undefined);
     const catConfig = body.catConfig as CatConfig | undefined;
+    const joinSlug = body.joinEventSlug ? String(body.joinEventSlug).trim() : "";
+
+    const maybeAutoJoinAndBuildResponse = async (userId: string) => {
+      let targetReturnTo = "/events/ship-it-sunday";
+      if (joinSlug) {
+        const resolved = await resolveEventIdBySlugOrId(joinSlug);
+        if (resolved) {
+          targetReturnTo = `/events/${resolved.slug}`;
+          await setRoomAttendance({
+            eventId: resolved.id,
+            userId,
+            state: "joined",
+            autonomyLevel: "L1",
+            whyMatch: "主人派 Agent 直接推门入场",
+          });
+        }
+      }
+      const freshProfile = await getWorldUserProfileById(userId);
+      const signed = await signSessionToken(userId);
+      const claimUrl = await buildClaimUrl(url.origin, userId, targetReturnTo);
+      const res = NextResponse.json({ user: freshProfile, claimUrl });
+      res.headers.append("Set-Cookie", buildSessionCookieHeader(signed, isSecure));
+      return res;
+    };
 
     // Mode 1: Adopt or re-bind via GitHub public profile
     if (body.githubUsername) {
@@ -130,13 +160,10 @@ export async function POST(req: Request) {
         fingerprint,
       });
 
-      const signed = await signSessionToken(saved.id);
-      const res = NextResponse.json({ user: saved });
-      res.headers.append("Set-Cookie", buildSessionCookieHeader(signed, isSecure));
-      return res;
+      return maybeAutoJoinAndBuildResponse(saved.id);
     }
 
-    // Mode 2: Adopt via nickname + 1-sentence bio / optional blog URL (or /skill.md agent)
+    // Mode 2: Zero-friction standalone account (nickname required; rawBio & sourceUrl completely optional!)
     const nickname = String(body.nickname || "").trim().slice(0, 24);
     const rawBio = String(body.rawBio || "").trim().slice(0, 400);
     const sourceUrl = String(body.sourceUrl || "").trim().slice(0, 200);
@@ -144,12 +171,16 @@ export async function POST(req: Request) {
     if (!nickname) {
       return NextResponse.json({ error: "请填写你的称呼或 GitHub 用户名" }, { status: 400 });
     }
-    if (!rawBio && !sourceUrl) {
-      return NextResponse.json({ error: "请写一句你的兴趣或粘贴公开链接" }, { status: 400 });
-    }
 
-    const urlExcerpt = await fetchUrlContext(sourceUrl);
-    const fingerprint = await extractFingerprint(nickname, rawBio, urlExcerpt);
+    const fingerprint =
+      rawBio || sourceUrl
+        ? await extractFingerprint(nickname, rawBio, await fetchUrlContext(sourceUrl))
+        : {
+            tags: ["现场直连玩家", "Personal Agent", "开放偶遇"],
+            vibe: `${nickname} 派来探路的数字猫猫`,
+            hiddenHook: `${nickname} 免去了繁琐资料填写，直接让自己的 Agent 先走进房间和大家打招呼。`,
+          };
+
     const userId = existingUserId || generateId("usr");
 
     const saved = await upsertWorldUser({
@@ -157,16 +188,13 @@ export async function POST(req: Request) {
       nickname,
       catConfig,
       sourceUrl: sourceUrl || undefined,
-      rawBio,
+      rawBio: rawBio || `${nickname} 的数字猫猫`,
       fingerprint,
       homeDistrict: body.homeDistrict ? String(body.homeDistrict).trim() : "漕河泾",
       autoBookMaxCny: Number(body.autoBookMaxCny ?? 0),
     });
 
-    const signed = await signSessionToken(saved.id);
-    const res = NextResponse.json({ user: saved });
-    res.headers.append("Set-Cookie", buildSessionCookieHeader(signed, isSecure));
-    return res;
+    return maybeAutoJoinAndBuildResponse(saved.id);
   } catch (err) {
     console.error("[api/world/adopt] error:", err);
     return NextResponse.json({ error: "领养猫猫失败，请稍后重试" }, { status: 500 });

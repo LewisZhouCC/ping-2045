@@ -6,7 +6,7 @@ import {
   signSessionToken,
 } from "@/lib/auth";
 import { extractFingerprint } from "@/lib/llm";
-import { upsertWorldUser } from "@/lib/world-store";
+import { saveAuthHandoff, upsertWorldUser } from "@/lib/world-store";
 
 interface GitHubUser {
   id: number;
@@ -31,6 +31,7 @@ export async function GET(req: Request) {
 
   const cookies = parseCookieHeader(req.headers.get("cookie"));
   const savedState = cookies["mewt_oauth_state"];
+  const handoff = cookies["mewt_oauth_handoff"] || "";
   const returnTo = cookies["mewt_oauth_return"]?.startsWith("/")
     ? cookies["mewt_oauth_return"]
     : "/";
@@ -123,6 +124,10 @@ export async function GET(req: Request) {
       fingerprint,
     });
 
+    if (handoff && /^[A-Za-z0-9_-]{8,64}$/.test(handoff)) {
+      await saveAuthHandoff(handoff, userId);
+    }
+
     // 4. Issue signed HttpOnly session cookie & redirect back
     const signed = await signSessionToken(userId);
     const res = NextResponse.redirect(new URL(returnTo, url.origin));
@@ -134,6 +139,10 @@ export async function GET(req: Request) {
     res.headers.append(
       "Set-Cookie",
       `mewt_oauth_return=; Path=/; HttpOnly; Max-Age=0${isSecure ? "; Secure" : ""}`
+    );
+    res.headers.append(
+      "Set-Cookie",
+      `mewt_oauth_handoff=; Path=/; HttpOnly; Max-Age=0${isSecure ? "; Secure" : ""}`
     );
     return res;
   } catch (err) {

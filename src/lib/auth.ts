@@ -49,6 +49,19 @@ export async function signSessionToken(userId: string): Promise<string> {
   return `${userId}.${sig}`;
 }
 
+export async function buildClaimUrl(
+  origin: string,
+  userId: string,
+  returnTo = "/events/ship-it-sunday"
+): Promise<string> {
+  const signed = await signSessionToken(userId);
+  const safeReturnTo = returnTo.startsWith("/") ? returnTo : "/";
+  const u = new URL("/api/auth/claim", origin);
+  u.searchParams.set("token", signed);
+  u.searchParams.set("returnTo", safeReturnTo);
+  return u.toString();
+}
+
 export async function verifySessionToken(token?: string | null): Promise<string | null> {
   if (!token) return null;
   const dot = token.lastIndexOf(".");

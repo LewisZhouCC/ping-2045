@@ -6,6 +6,8 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const returnTo = url.searchParams.get("returnTo") || "/";
   const safeReturnTo = returnTo.startsWith("/") ? returnTo : "/";
+  const rawHandoff = url.searchParams.get("handoff")?.trim() || "";
+  const handoff = /^[A-Za-z0-9_-]{8,64}$/.test(rawHandoff) ? rawHandoff : "";
 
   if (!clientId) {
     return NextResponse.redirect(
@@ -36,5 +38,13 @@ export async function GET(req: Request) {
       isSecure ? "; Secure" : ""
     }`
   );
+  if (handoff) {
+    res.headers.append(
+      "Set-Cookie",
+      `mewt_oauth_handoff=${handoff}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${
+        isSecure ? "; Secure" : ""
+      }`
+    );
+  }
   return res;
 }

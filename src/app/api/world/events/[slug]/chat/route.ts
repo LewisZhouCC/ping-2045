@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAuthenticatedUserId } from "@/lib/auth";
+import { buildClaimUrl, getAuthenticatedUserId } from "@/lib/auth";
 import { generateWorldEncounter } from "@/lib/llm";
 import {
   getRoomDetailBySlug,
@@ -74,7 +74,13 @@ export async function POST(
       secretCode: generated.secretCode,
     });
 
-    return NextResponse.json({ encounter });
+    const url = new URL(req.url);
+    const claimUrl = await buildClaimUrl(url.origin, userId, `/events/${slug}`);
+    return NextResponse.json({
+      encounter,
+      roomUrl: `${url.origin}/events/${slug}`,
+      claimUrl,
+    });
   } catch (err) {
     console.error("[api/world/events/chat] error:", err);
     return NextResponse.json({ error: "猫猫搭话失败，请稍后重试" }, { status: 500 });

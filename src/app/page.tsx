@@ -164,9 +164,10 @@ export default function NeighborhoodMapPage() {
   };
 
   const handleCopySkill = () => {
-    navigator.clipboard?.writeText(`${window.location.origin}/skill.md`);
+    const prompt = `请读取 ${window.location.origin}/skill.md ，安装 skill 并帮我加入「Ship it Sunday · 漕河泾压轴场」`;
+    navigator.clipboard?.writeText(prompt);
     setCopiedSkill(true);
-    setTimeout(() => setCopiedSkill(false), 1800);
+    setTimeout(() => setCopiedSkill(false), 2200);
   };
 
   const handleResetDemo = async () => {
@@ -276,7 +277,7 @@ export default function NeighborhoodMapPage() {
                   onClick={() => setDrawerOpen(true)}
                   className="rounded-full bg-black/[0.05] px-3 py-1.5 text-xs font-medium text-[#131517] hover:bg-black/[0.1]"
                 >
-                  一句话领养
+                  直接起名领养
                 </button>
                 <button
                   type="button"
@@ -284,7 +285,7 @@ export default function NeighborhoodMapPage() {
                   className="inline-flex items-center gap-1 rounded-full bg-black/[0.05] px-3 py-1.5 text-xs font-medium text-[#5f6368] hover:text-[#131517]"
                 >
                   {copiedSkill ? <Check className="h-3 w-3 text-emerald-600" /> : <Terminal className="h-3 w-3" />}
-                  {copiedSkill ? "已复制 /skill.md" : "Agent 协议"}
+                  {copiedSkill ? "已复制 Agent 提示词" : "复制 Agent 指令"}
                 </button>
               </div>
             </div>

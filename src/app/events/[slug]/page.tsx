@@ -8,9 +8,11 @@ import {
   CalendarPlus,
   Check,
   Clock,
+  Copy,
   Loader2,
   MapPin,
   Sparkles,
+  Terminal,
 } from "lucide-react";
 import type {
   WorldAttendance,
@@ -48,6 +50,8 @@ export default function RoomDetailPage({
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [roomShareUrl, setRoomShareUrl] = useState("https://ping.lewiszhou.dev");
+  const [siteOrigin, setSiteOrigin] = useState("https://ping.lewiszhou.dev");
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const [drawerState, setDrawerState] = useState<{
     open: boolean;
@@ -99,6 +103,7 @@ export default function RoomDetailPage({
 
   useEffect(() => {
     if (typeof window !== "undefined") {
+      setSiteOrigin(window.location.origin);
       setRoomShareUrl(`${window.location.origin}/events/${slug}`);
       const params = new URLSearchParams(window.location.search);
       const authErr = params.get("auth_error");
@@ -433,18 +438,51 @@ export default function RoomDetailPage({
                 </div>
               )}
 
-              {/* Invite Friends into THIS Specific Room */}
-              <div className="flex items-center gap-4 rounded-3xl bg-white p-5 shadow-[0_1px_3px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06]">
-                <div className="shrink-0 rounded-xl bg-[#f7f8f9] p-2">
-                  <QRCodeSVG value={roomShareUrl} size={80} level="M" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#131517]">
-                    邀请朋友派猫进这个房间
+              {/* Invite via Personal Agent Prompt + Mobile QR */}
+              <div className="space-y-4 rounded-3xl bg-white p-5 shadow-[0_1px_3px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06]">
+                <div>
+                  <div className="flex items-center gap-1.5 text-sm font-semibold text-[#131517]">
+                    <Terminal className="h-4 w-4 text-[#5f6368]" />
+                    <span>发给你的 Agent 一句话入场</span>
                   </div>
                   <p className="mt-1 text-xs leading-relaxed text-[#5f6368]">
-                    朋友扫码领养猫猫后，会直接出现在左侧这间场地里。
+                    发给 Claude Code / Cursor / OpenClaw，Agent 会先问你用 GitHub 还是起个名字直连，跑完猫猫直接出现在左侧场内：
                   </p>
+                  <div className="mt-2.5 rounded-2xl bg-[#f7f8f9] p-3 font-mono text-xs leading-relaxed text-[#131517] ring-1 ring-black/[0.05]">
+                    {`请读取 ${siteOrigin}/skill.md?room=${slug} ，安装 skill 并帮我加入「${event.title}」`}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prompt = `请读取 ${siteOrigin}/skill.md?room=${slug} ，安装 skill 并帮我加入「${event.title}」`;
+                      navigator.clipboard?.writeText(prompt);
+                      setCopiedPrompt(true);
+                      setTimeout(() => setCopiedPrompt(false), 2200);
+                    }}
+                    className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-full bg-[#131517] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#2a2e33]"
+                  >
+                    {copiedPrompt ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                        <span>已复制！直接粘贴给你的 Agent</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>复制这段话发给现场伙伴 / Agent</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-3.5 border-t border-black/[0.06] pt-3.5">
+                  <div className="shrink-0 rounded-xl bg-[#f7f8f9] p-1.5">
+                    <QRCodeSVG value={roomShareUrl} size={64} level="M" />
+                  </div>
+                  <div className="min-w-0 text-xs leading-relaxed text-[#5f6368]">
+                    <div className="font-medium text-[#131517]">手机扫码网页直进</div>
+                    <div>不带电脑的朋友扫码也能直接起个名字派猫进场。</div>
+                  </div>
                 </div>
               </div>
             </aside>

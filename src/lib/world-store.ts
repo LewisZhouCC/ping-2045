@@ -315,6 +315,7 @@ interface WorldMemStore {
 const globalForWorld = globalThis as unknown as {
   __mewtWorldMem?: WorldMemStore;
   __mewtWorldD1Seeded?: boolean;
+  __mewtAuthHandoffs?: Map<string, { userId: string; createdAt: number }>;
 };
 
 function getMemWorld(): WorldMemStore {
@@ -989,4 +990,78 @@ export async function resetWorldDemo(): Promise<void> {
     db.prepare("DELETE FROM world_events"),
   ]);
   await seedWorldIntoD1(db);
+}
+
+export async function resolveEventIdBySlugOrId(slugOrId: string): Promise<{
+  id: string;
+  slug: string;
+} | null> {
+  const { events } = await loadAllCoreData();
+  const found = events.find((e) => e.id === slugOrId || e.slug === slugOrId);
+  return found ? { id: found.id, slug: found.slug } : null;
+}
+
+export async function getWorldUserProfileById(
+  userId: string
+): Promise<WorldUserProfile | null> {
+  const { users, events, attendances } = await loadAllCoreData();
+  const user = users.find((u) => u.id === userId);
+  if (!user) return null;
+  return buildUserProfile(user, events, attendances);
+}
+
+async function ensureHandoffTable(db: D1DatabaseLike) {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS world_auth_handoffs (
+         id TEXT PRIMARY KEY,
+         user_id TEXT NOT NULL,
+         created_at INTEGER NOT NULL
+       )`
+    )
+    .run();
+}
+
+export async function saveAuthHandoff(handoffId: string, userId: string): Promise<void> {
+  const now = Date.now();
+  const cutoff = now - 15 * 60 * 1000;
+  const db = await getD1();
+  if (!db) {
+    if (!globalForWorld.__mewtAuthHandoffs) {
+      globalForWorld.__mewtAuthHandoffs = new Map();
+    }
+    globalForWorld.__mewtAuthHandoffs.set(handoffId, { userId, createdAt: now });
+    return;
+  }
+
+  await ensureHandoffTable(db);
+  await db.batch([
+    db.prepare("DELETE FROM world_auth_handoffs WHERE created_at < ?").bind(cutoff),
+    db
+      .prepare(
+        "INSERT OR REPLACE INTO world_auth_handoffs (id, user_id, created_at) VALUES (?, ?, ?)"
+      )
+      .bind(handoffId, userId, now),
+  ]);
+}
+
+export async function getAuthHandoffUser(
+  handoffId: string
+): Promise<WorldUserProfile | null> {
+  const cutoff = Date.now() - 15 * 60 * 1000;
+  const db = await getD1();
+  if (!db) {
+    const entry = globalForWorld.__mewtAuthHandoffs?.get(handoffId);
+    if (!entry || entry.createdAt < cutoff) return null;
+    return getWorldUserProfileById(entry.userId);
+  }
+
+  await ensureHandoffTable(db);
+  const row = await db
+    .prepare("SELECT user_id, created_at FROM world_auth_handoffs WHERE id = ?")
+    .bind(handoffId)
+    .first<{ user_id: string; created_at: number }>();
+
+  if (!row || Number(row.created_at) < cutoff) return null;
+  return getWorldUserProfileById(String(row.user_id));
 }
