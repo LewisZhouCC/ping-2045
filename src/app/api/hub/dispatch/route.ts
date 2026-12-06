@@ -9,10 +9,10 @@ export async function POST(req: Request) {
 
     const created = await dispatchProposalsForAgent(agentId);
 
-    // Optional built-in simulation for the default demo agent when user clicks directly in browser
+    // Optional built-in simulation for instant browser demo
     if (simulateDemoAgent) {
       for (const p of created) {
-        if (p.agentId !== "agt_lewis_demo") continue;
+        if (p.agentId === "agt_lewis_cli_live") continue;
         // Simulate local calendar gate: Saturday afternoon (film walk) has conflict -> L3 silent drop
         if (p.event.lens === "photo" || p.event.timeLabel.includes("周六")) {
           await recordAgentAction({

@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import type { EnrichedProposal, EventSource, HubEvent, RegisteredAgent } from "@/lib/hub-types";
 import { downloadHubEventIcs } from "@/lib/ics";
-import { CatAvatar } from "@/components/CatAvatar";
+import { CatAvatar, deriveCatStyle } from "@/components/CatAvatar";
 
 const SOURCE_LABEL: Record<EventSource, string> = {
   luma: "Luma",
@@ -79,6 +79,18 @@ export default function EncounterHubHomePage() {
   const [injecting, setInjecting] = useState(false);
   const [useCliAgent, setUseCliAgent] = useState(false);
   const [showSkipped, setShowSkipped] = useState(false);
+
+  // Live GitHub -> Cat Persona state
+  const [ghInput, setGhInput] = useState("");
+  const [ghLoading, setGhLoading] = useState(false);
+  const [ghError, setGhError] = useState<string | null>(null);
+  const [ghProfile, setGhProfile] = useState<{
+    username: string;
+    displayName: string;
+    languages: string[];
+    repoNames: string[];
+    fingerprint: { tags: string[]; vibe: string; hiddenHook: string };
+  } | null>(null);
 
   const fetchHub = useCallback(async () => {
     try {
@@ -143,7 +155,36 @@ export default function EncounterHubHomePage() {
   const handleReset = async () => {
     await fetch("/api/hub/reset", { method: "POST" });
     setShowSkipped(false);
+    setGhProfile(null);
+    setGhInput("");
+    setGhError(null);
     await fetchHub();
+  };
+
+  const handleImportGitHub = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ghInput.trim()) return;
+    setGhError(null);
+    setGhLoading(true);
+    try {
+      const res = await fetch("/api/agent/from-github", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: ghInput.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setGhError(data.error || "生成失败");
+        return;
+      }
+      setGhProfile(data.profile);
+      setSelectedAgentId(data.agent.id);
+      await fetchHub();
+    } catch {
+      setGhError("网络异常，请重试");
+    } finally {
+      setGhLoading(false);
+    }
   };
 
   const handleHumanDecision = async (
@@ -245,6 +286,87 @@ export default function EncounterHubHomePage() {
               {hasDispatched ? "同步新活动" : "让 Agent 筛选本周活动"}
             </button>
           </div>
+        </section>
+
+        {/* Clean GitHub -> Personal Cat Persona Bar (Luma Minimalist White Card) */}
+        <section className="mt-7">
+          {!ghProfile ? (
+            <form
+              onSubmit={handleImportGitHub}
+              className="flex flex-col gap-3 rounded-2xl bg-white p-3.5 shadow-[0_1px_2px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06] sm:flex-row sm:items-center"
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-3 pl-1">
+                <CatAvatar seed={ghInput || "Lewis"} traits="agent 眼镜" size={36} />
+                <input
+                  type="text"
+                  value={ghInput}
+                  onChange={(e) => setGhInput(e.target.value)}
+                  placeholder="输入 GitHub 用户名（如 LewisZhouCC），让 Agent 读懂你并生成专属猫猫"
+                  className="w-full bg-transparent text-sm text-[#131517] placeholder:text-[#8c9196] focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={ghLoading || !ghInput.trim()}
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-black/[0.06] px-4 py-2 text-sm font-medium text-[#131517] transition-colors duration-150 hover:bg-black/[0.11] disabled:opacity-40"
+              >
+                {ghLoading ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    正在读取公开仓库…
+                  </>
+                ) : (
+                  "生成我的猫猫"
+                )}
+              </button>
+            </form>
+          ) : (
+            (() => {
+              const catTraits = `${ghProfile.languages.join(" ")} ${ghProfile.fingerprint.tags.join(" ")}`;
+              const style = deriveCatStyle(ghProfile.displayName, catTraits);
+              return (
+                <div className="flex flex-col justify-between gap-4 rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06] sm:flex-row sm:items-center">
+                  <div className="flex items-start gap-4">
+                    <div className="shrink-0 rounded-2xl bg-[#f7f8f9] p-1.5">
+                      <CatAvatar seed={ghProfile.displayName} traits={catTraits} size={56} walking />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <span className="text-base font-semibold text-[#131517]">
+                          {ghProfile.displayName} 的数字猫猫
+                        </span>
+                        <span className="text-sm text-[#8c9196]">
+                          {style.coatName} · {style.accessoryLabel} · 来自 GitHub @{ghProfile.username}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm text-[#131517]">
+                        {ghProfile.fingerprint.tags.join(" · ")}
+                      </p>
+                      <p className="mt-1 text-sm text-[#5f6368]">
+                        {ghProfile.fingerprint.hiddenHook}
+                        {ghProfile.repoNames.length > 0 && (
+                          <span className="ml-2 text-[#8c9196]">
+                            （近期仓库：{ghProfile.repoNames.slice(0, 3).join(" / ")}）
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGhProfile(null);
+                      setGhInput("");
+                    }}
+                    className="shrink-0 self-end text-sm text-[#8c9196] transition-colors duration-150 hover:text-[#131517] sm:self-center"
+                  >
+                    换一个 ID
+                  </button>
+                </div>
+              );
+            })()
+          )}
+          {ghError && <p className="mt-2 pl-2 text-sm text-red-600">{ghError}</p>}
         </section>
 
         {/* Subtle Agent Mode & Add-Event Row */}
