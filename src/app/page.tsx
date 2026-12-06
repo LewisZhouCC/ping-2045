@@ -184,7 +184,8 @@ export default function EncounterHubHomePage() {
       <header className="relative mx-auto flex max-w-4xl items-center justify-between px-6 py-6">
         <Link href="/" className="flex items-center gap-2.5 text-[#131517]">
           <CatAvatar seed={activeAgent?.ownerName || "Lewis"} traits="agent 眼镜" size={32} />
-          <span className="text-lg font-semibold tracking-tight">Ping! 2045</span>
+          <span className="text-lg font-semibold tracking-tight">Mewt</span>
+          <span className="text-sm font-normal text-[#8c9196]">喵遇</span>
         </Link>
 
         <nav className="flex items-center gap-6 text-sm text-[#5f6368]">

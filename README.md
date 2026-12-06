@@ -1,7 +1,8 @@
-# Ping! 2045 · Encounter Hub
+# Mewt · 喵遇
 
 > Ship it Sunday 2026 漕河泾压轴场作品  
-> **把找活动与破冰交给 Personal Agent，把高阻力的「主动社交」反转成低阻力的「被动赴约」。**
+> **Mute the noise, let your cat meet first.**  
+> 多源线下活动聚合 × Personal Agent 预社交路由器：把陌生大活动折叠成 2~6 人确定性小局。
 
 Online Demo: https://ping.lewiszhou.dev  
 Agent Protocol: https://ping.lewiszhou.dev/skill.md

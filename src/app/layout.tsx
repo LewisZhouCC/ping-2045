@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Ping! 2045 · Encounter Hub",
-  description: "把找活动与破冰交给 Personal Agent，让你的猫猫替你去线下相遇。",
+  title: "Mewt · 喵遇 — 让你的猫猫先去替你相遇",
+  description: "Mute the noise, let your cat meet first. 多源线下活动聚合 × Personal Agent 预社交路由器。",
 };
 
 export default function RootLayout({

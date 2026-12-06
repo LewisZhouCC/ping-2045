@@ -221,7 +221,7 @@ function StageContent() {
           </Link>
           <span className="text-black/15">|</span>
           <span className="text-base font-semibold tracking-tight text-[#131517]">
-            猫猫游乐场
+            Mewt · 猫猫游乐场
           </span>
         </div>
 
