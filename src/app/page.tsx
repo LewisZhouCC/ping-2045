@@ -164,7 +164,7 @@ export default function NeighborhoodMapPage() {
   };
 
   const handleCopySkill = () => {
-    const prompt = `请读取 ${window.location.origin}/skill.md ，安装 skill 并帮我加入「Ship it Sunday · 漕河泾压轴场」`;
+    const prompt = `请读取 ${window.location.origin}/skill.md?room=ship-it-sunday ，安装 skill 并把我的猫猫送进「Ship it Sunday · 漕河泾压轴场」，替我挑一位场内伙伴聊熟约面基并开启后台收信`;
     navigator.clipboard?.writeText(prompt);
     setCopiedSkill(true);
     setTimeout(() => setCopiedSkill(false), 2200);

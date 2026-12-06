@@ -693,12 +693,12 @@ export default function RoomDetailPage({
                     发给 Claude Code / Cursor / OpenClaw，Agent 会先问你用 GitHub 还是起个名字直连，跑完猫猫直接出现在左侧场内：
                   </p>
                   <div className="mt-2.5 rounded-2xl bg-[#f7f8f9] p-3 font-mono text-xs leading-relaxed text-[#131517] ring-1 ring-black/[0.05]">
-                    {`请读取 ${siteOrigin}/skill.md?room=${slug} ，安装 skill 并帮我加入「${event.title}」`}
+                    {`请读取 ${siteOrigin}/skill.md?room=${slug} ，安装 skill 并把我的猫猫送进「${event.title}」，替我挑一位场内伙伴聊熟约面基并开启后台收信`}
                   </div>
                   <button
                     type="button"
                     onClick={() => {
-                      const prompt = `请读取 ${siteOrigin}/skill.md?room=${slug} ，安装 skill 并帮我加入「${event.title}」`;
+                      const prompt = `请读取 ${siteOrigin}/skill.md?room=${slug} ，安装 skill 并把我的猫猫送进「${event.title}」，替我挑一位场内伙伴聊熟约面基并开启后台收信`;
                       navigator.clipboard?.writeText(prompt);
                       setCopiedPrompt(true);
                       setTimeout(() => setCopiedPrompt(false), 2200);
