@@ -27,7 +27,7 @@
     "NEXT_PUBLIC_EVENT_TIME": "今晚 20:45",
     "NEXT_PUBLIC_EVENT_SPOT": "漕河泾 AI Hacker House · 门口咖啡吧台",
     "NEXT_PUBLIC_EVENT_DATE_ISO": "20261206T204500",
-    "LLM_BASE_URL": "https://router.shengsuanyun.com/api/v1",
+    "LLM_BASE_URL": "https://openrouter.ai/api/v1",
     "LLM_MODEL": "google/gemini-4-hydrogen"
   }
 }

@@ -3,8 +3,12 @@ import type { WorldEvent, WorldUser } from "./world-types";
 
 function getLlmConfig() {
   return {
-    apiKey: process.env.SSY_LLM_API_TOKEN?.trim() || process.env.LLM_API_KEY?.trim() || "",
-    baseUrl: (process.env.LLM_BASE_URL?.trim() || "https://router.shengsuanyun.com/api/v1").replace(/\/$/, ""),
+    apiKey:
+      process.env.OPENROUTER_API_KEY?.trim() ||
+      process.env.SSY_LLM_API_TOKEN?.trim() ||
+      process.env.LLM_API_KEY?.trim() ||
+      "",
+    baseUrl: (process.env.LLM_BASE_URL?.trim() || "https://openrouter.ai/api/v1").replace(/\/$/, ""),
     model: process.env.LLM_MODEL?.trim() || "google/gemini-4-hydrogen",
   };
 }
@@ -44,7 +48,7 @@ export async function fetchUrlContext(url?: string): Promise<string> {
 async function callJsonLlm<T>(
   systemPrompt: string,
   userPrompt: string,
-  timeoutMs = 7500
+  timeoutMs = 12000
 ): Promise<T | null> {
   const { apiKey, baseUrl, model } = getLlmConfig();
   if (!apiKey) return null;
@@ -58,6 +62,8 @@ async function callJsonLlm<T>(
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
+        "HTTP-Referer": "https://ping.lewiszhou.dev",
+        "X-Title": "Mewt",
       },
       signal: controller.signal,
       body: JSON.stringify({
