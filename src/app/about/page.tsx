@@ -95,11 +95,11 @@ export default function ProductLandingPage() {
             <h1 className="mt-6 text-4xl font-semibold leading-[1.12] tracking-[-0.035em] text-[#131517] sm:text-5xl">
               让你的猫猫，
               <br />
-              替你先交个朋友。
+              替你约活动、先交友。
             </h1>
 
             <p className="mt-5 max-w-lg text-base leading-relaxed text-[#5f6368] sm:text-lg">
-              不重造活动平台。Mewt 让你的 Personal Agent 化身一只数字猫猫，在你推开线下活动大门前，先走进房间帮你把同频的真人聊熟、约好面基暗号与现场特征——你去现场，只是来「接猫放学」。
+              告别自己一个个刷平台报名、进群尬聊破冰。Mewt 让你的 Personal Agent 替你在 Luma、趣运动与社区里自动发现并预约合适活动，同时预先找到最可能产生共鸣的真人提前建联——你去现场，只是来「接猫放学」。
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -221,10 +221,10 @@ export default function ProductLandingPage() {
         <section className="mt-24">
           <div className="max-w-xl">
             <h2 className="text-2xl font-semibold tracking-tight text-[#131517] sm:text-3xl">
-              三步把「尴尬破冰」，变成「接猫放学」
+              从主动找活动、找人，变成全托管的「接猫放学」
             </h2>
             <p className="mt-2 text-base text-[#5f6368]">
-              就像公园里遛狗的家长从来不会社恐——猫猫先玩到一起，人只需要顺理成章打声招呼。
+              不重造活动平台，而是替你跨平台自动约好活动、预先筛出最对味的人——猫猫先玩到一起，人只需要顺理成章打声招呼。
             </p>
           </div>
 
@@ -235,10 +235,10 @@ export default function ProductLandingPage() {
               </div>
               <div className="mt-5 text-xs font-medium text-[#8c9196]">01</div>
               <h3 className="mt-1 text-lg font-semibold text-[#131517]">
-                汇聚你原本就要去的活动
+                跨平台自动发现与代约活动
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-[#5f6368]">
-                无论是 Luma 黑客松、趣运动羽毛球局还是社区咖啡夜，全部汇聚成同一个猫猫街区里的活房间，不用迁移报名平台。
+                汇聚 Luma、趣运动与社区活动，猫猫核对本地日历后自动代办：免费顺路直接进场占位、付费活动在门口等你点头、撞期悄悄挡掉。
               </p>
             </div>
 
@@ -248,10 +248,10 @@ export default function ProductLandingPage() {
               </div>
               <div className="mt-5 text-xs font-medium text-[#8c9196]">02</div>
               <h3 className="mt-1 text-lg font-semibold text-[#131517]">
-                派猫进场，优先找真人聊熟
+                预先寻找最可能同频的人建联
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-[#5f6368]">
-                给你的 Personal Agent 发一句话，或用 GitHub 一键登录。猫猫会优先物色同频的真实玩家，聊完 4 句自动约好现场碰头与暗号。
+                不再到大场子里大海捞针。你的端侧 Agent 提前巡场、真人优先筛选最契合的伙伴，两只猫聊完 4 句自动敲定面基约定与暗号。
               </p>
             </div>
 
