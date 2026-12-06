@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useCallback, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import {
@@ -11,6 +11,8 @@ import {
   Copy,
   Loader2,
   MapPin,
+  RotateCcw,
+  Share2,
   Sparkles,
   Terminal,
 } from "lucide-react";
@@ -52,6 +54,10 @@ export default function RoomDetailPage({
   const [roomShareUrl, setRoomShareUrl] = useState("https://ping.lewiszhou.dev");
   const [siteOrigin, setSiteOrigin] = useState("https://ping.lewiszhou.dev");
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [copiedCardLink, setCopiedCardLink] = useState(false);
+
+  const requestedEncounterIdRef = useRef<string | null>(null);
+  const playedRequestedRef = useRef<string | null>(null);
 
   const [drawerState, setDrawerState] = useState<{
     open: boolean;
@@ -78,11 +84,26 @@ export default function RoomDetailPage({
           setUserId(data.me.id);
         }
 
-        // Default to showing the latest encounter involving current user (if any)
+        const allEncounters: WorldEncounter[] = data.encounters || [];
+        const targetEncId = requestedEncounterIdRef.current;
+
+        // 1. If URL carries ?encounter=<id>, auto-focus & replay that exact cat-to-cat interaction!
+        if (targetEncId && playedRequestedRef.current !== targetEncId) {
+          const requested = allEncounters.find((e) => e.id === targetEncId);
+          if (requested) {
+            playedRequestedRef.current = targetEncId;
+            setActiveEncounter(requested);
+            setRevealedTurns(1);
+            setCardRevealed(true);
+            return;
+          }
+        }
+
+        // 2. Otherwise default to showing the latest encounter involving current user (if any)
         setActiveEncounter((prev) => {
           if (prev) return prev;
           if (!resolvedUid) return null;
-          const mine = (data.encounters || []).find(
+          const mine = allEncounters.find(
             (e: WorldEncounter) => e.userA.id === resolvedUid || e.userB.id === resolvedUid
           );
           if (mine) {
@@ -106,6 +127,10 @@ export default function RoomDetailPage({
       setSiteOrigin(window.location.origin);
       setRoomShareUrl(`${window.location.origin}/events/${slug}`);
       const params = new URLSearchParams(window.location.search);
+      const encParam = params.get("encounter");
+      if (encParam) {
+        requestedEncounterIdRef.current = encParam;
+      }
       const authErr = params.get("auth_error");
       if (authErr) {
         setError(
@@ -181,9 +206,16 @@ export default function RoomDetailPage({
         setError(data.error || "搭话失败");
         return;
       }
-      setRevealedTurns(0);
-      setCardRevealed(false);
+      setRevealedTurns(1);
+      setCardRevealed(true);
       setActiveEncounter(data.encounter);
+      if (typeof window !== "undefined" && data.encounter?.id) {
+        window.history.replaceState(
+          {},
+          "",
+          `${window.location.pathname}?encounter=${encodeURIComponent(data.encounter.id)}`
+        );
+      }
       await fetchRoom(me.id);
     } catch {
       setError("网络异常，请重试");
@@ -307,75 +339,146 @@ export default function RoomDetailPage({
               />
             </section>
 
-            {/* Right 4 Columns: Encounter Card + My Chats in This Room + Room QR */}
+            {/* Right 4 Columns: Meetup Invitation Card + My Chats in This Room + Agent Invite */}
             <aside className="space-y-5 lg:col-span-4">
               {activeEncounter && cardRevealed ? (
                 <div className="rounded-3xl bg-white p-6 shadow-[0_1px_3px_rgba(19,21,23,0.04),0_16px_40px_-16px_rgba(19,21,23,0.12)] ring-1 ring-black/[0.06]">
-                  <div className="text-sm font-medium text-emerald-700">
-                    两只猫猫已经替你们聊熟了
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-sm font-semibold text-emerald-700">
+                      猫猫面基邀约卡 · 已建联
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRevealedTurns(1)}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#f7f8f9] px-2.5 py-1 text-xs font-medium text-[#5f6368] transition-colors hover:bg-black/[0.06] hover:text-[#131517]"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>重播对话</span>
+                    </button>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-center gap-5 rounded-2xl bg-[#f7f8f9] py-4">
+                  <div className="mt-3.5 flex items-center justify-center gap-5 rounded-2xl bg-[#f7f8f9] py-3.5">
                     <div className="flex flex-col items-center">
                       <CatAvatar
                         seed={activeEncounter.userA.nickname}
                         traits={activeEncounter.userA.fingerprint.tags.join(" ")}
                         override={activeEncounter.userA.catConfig}
-                        size={52}
+                        size={48}
                       />
-                      <span className="mt-1 text-sm font-semibold text-[#131517]">
+                      <span className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-[#131517]">
+                        {!activeEncounter.userA.isSeed && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        )}
                         {activeEncounter.userA.nickname}
                       </span>
                     </div>
-                    <span className="text-sm text-[#8c9196]">×</span>
+                    <span className="text-xs font-medium text-amber-700">约面基</span>
                     <div className="flex flex-col items-center">
                       <CatAvatar
                         seed={activeEncounter.userB.nickname}
                         traits={activeEncounter.userB.fingerprint.tags.join(" ")}
                         override={activeEncounter.userB.catConfig}
-                        size={52}
+                        size={48}
                       />
-                      <span className="mt-1 text-sm font-semibold text-[#131517]">
+                      <span className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-[#131517]">
+                        {!activeEncounter.userB.isSeed && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        )}
                         {activeEncounter.userB.nickname}
                       </span>
                     </div>
                   </div>
 
-                  <p className="mt-4 text-sm leading-relaxed text-[#131517]">
+                  <p className="mt-3.5 text-sm leading-relaxed text-[#131517]">
                     {activeEncounter.resonanceReason}
                   </p>
 
-                  <div className="mt-4 rounded-2xl bg-[#f7f8f9] p-3.5 text-sm text-[#5f6368]">
+                  {/* Full 4-Turn Cat-to-Cat Chat Transcript */}
+                  <div className="mt-4 space-y-2 rounded-2xl bg-[#f7f8f9] p-3.5">
+                    <div className="text-[11px] font-medium text-[#8c9196]">
+                      两只猫猫刚在场内聊了什么
+                    </div>
+                    {activeEncounter.dialogue.map((turn, idx) => {
+                      const isSpoken = idx < revealedTurns;
+                      const isCurrent = idx === revealedTurns - 1 && revealedTurns < activeEncounter.dialogue.length;
+                      return (
+                        <div
+                          key={idx}
+                          className={`rounded-xl px-3 py-2 text-xs leading-relaxed transition-all duration-300 ${
+                            isCurrent
+                              ? "bg-amber-50 text-[#131517] ring-1 ring-amber-300/70"
+                              : isSpoken
+                              ? "bg-white text-[#131517]"
+                              : "bg-white/50 text-[#8c9196] opacity-55"
+                          }`}
+                        >
+                          <span className="font-semibold text-[#131517]">{turn.speaker}：</span>
+                          <span>{turn.text}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-3.5 rounded-2xl bg-[#f7f8f9] p-3.5 text-sm text-[#5f6368]">
                     <div>
-                      <span className="font-medium text-[#131517]">见面破冰第一句：</span>
+                      <span className="font-medium text-[#131517]">面基破冰第一句：</span>
                       {activeEncounter.icebreaker}
                     </div>
                     <div className="mt-2 border-t border-black/[0.06] pt-2">
-                      <span className="font-medium text-[#131517]">接猫放学暗号：</span>
-                      「{activeEncounter.secretCode}」
+                      <span className="font-medium text-[#131517]">接头暗号：</span>
+                      <span className="font-semibold text-emerald-700">
+                        「{activeEncounter.secretCode}」
+                      </span>
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const peerName =
-                        me && activeEncounter.userA.id === me.id
-                          ? activeEncounter.userB.nickname
-                          : activeEncounter.userA.nickname;
-                      downloadHubEventIcs({
-                        title: `${event.title} · 见 ${peerName}（接猫放学）`,
-                        startIso: event.startIso,
-                        location: event.location,
-                        whyMatch: `${activeEncounter.resonanceReason}\n暗号：${activeEncounter.secretCode}`,
-                        source: "Mewt 喵遇",
-                      });
-                    }}
-                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-[#131517] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#2a2e33]"
-                  >
-                    <CalendarPlus className="h-4 w-4" />
-                    去见见 TA 的家长（写入日历）
-                  </button>
+                  <div className="mt-4 flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cardUrl = `${siteOrigin}/events/${slug}?encounter=${encodeURIComponent(
+                          activeEncounter.id
+                        )}`;
+                        navigator.clipboard?.writeText(cardUrl);
+                        setCopiedCardLink(true);
+                        setTimeout(() => setCopiedCardLink(false), 2200);
+                      }}
+                      className="flex w-full items-center justify-center gap-2 rounded-full bg-[#131517] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#2a2e33]"
+                    >
+                      {copiedCardLink ? (
+                        <>
+                          <Check className="h-4 w-4 text-emerald-400" />
+                          <span>已复制邀约卡链接（可发给对方）</span>
+                        </>
+                      ) : (
+                        <>
+                          <Share2 className="h-4 w-4" />
+                          <span>复制面基邀约卡链接</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const peerName =
+                          me && activeEncounter.userA.id === me.id
+                            ? activeEncounter.userB.nickname
+                            : activeEncounter.userA.nickname;
+                        downloadHubEventIcs({
+                          title: `${event.title} · 面基 ${peerName}`,
+                          startIso: event.startIso,
+                          location: event.location,
+                          whyMatch: `${activeEncounter.resonanceReason}\n暗号：${activeEncounter.secretCode}`,
+                          source: "Mewt 喵遇",
+                        });
+                      }}
+                      className="flex w-full items-center justify-center gap-2 rounded-full bg-[#f7f8f9] px-4 py-2 text-xs font-medium text-[#131517] transition-colors hover:bg-black/[0.06]"
+                    >
+                      <CalendarPlus className="h-3.5 w-3.5" />
+                      <span>写入日历备忘</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="rounded-3xl bg-white p-6 text-center shadow-[0_1px_3px_rgba(19,21,23,0.04)] ring-1 ring-black/[0.06]">
@@ -415,8 +518,15 @@ export default function RoomDetailPage({
                           type="button"
                           onClick={() => {
                             setActiveEncounter(enc);
-                            setRevealedTurns(enc.dialogue.length);
+                            setRevealedTurns(1);
                             setCardRevealed(true);
+                            if (typeof window !== "undefined") {
+                              window.history.replaceState(
+                                {},
+                                "",
+                                `${window.location.pathname}?encounter=${encodeURIComponent(enc.id)}`
+                              );
+                            }
                           }}
                           className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition-colors ${
                             isCurrent ? "bg-[#f7f8f9] font-semibold" : "hover:bg-[#f7f8f9]"

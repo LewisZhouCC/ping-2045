@@ -17,6 +17,7 @@ export async function POST(
     const body = await req.json().catch(() => ({}));
     const userId = cookieUserId || String(body.userId || "").trim();
     const targetPeerId = body.targetPeerId ? String(body.targetPeerId).trim() : undefined;
+    const agentReason = body.agentReason ? String(body.agentReason).trim().slice(0, 200) : undefined;
 
     if (!userId) {
       return NextResponse.json({ error: "请先领养你的猫猫" }, { status: 400 });
@@ -44,12 +45,18 @@ export async function POST(
       detail = (await getRoomDetailBySlug(slug, userId))!;
     }
 
-    const candidates = detail.cats.filter((c) => c.id !== userId);
+    // Sort candidates so REAL HUMAN players (!isSeed) ALWAYS come before demo seed cats!
+    const candidates = detail.cats
+      .filter((c) => c.id !== userId)
+      .sort((a, b) => {
+        if (a.isSeed !== b.isSeed) return a.isSeed ? 1 : -1;
+        return b.lastSeenAt - a.lastSeenAt;
+      });
     if (candidates.length === 0) {
       return NextResponse.json({ error: "房间里暂时还没有其他猫猫" }, { status: 400 });
     }
 
-    // Pick exact clicked peer cat if specified; otherwise pick a peer user hasn't chatted with yet
+    // Pick exact targetPeerId chosen by client Agent / user; otherwise pick unchatted real human first!
     let peer = targetPeerId ? candidates.find((c) => c.id === targetPeerId) : undefined;
     if (!peer) {
       const chattedPeerIds = new Set(
@@ -57,10 +64,13 @@ export async function POST(
           .filter((e) => e.userA.id === userId || e.userB.id === userId)
           .map((e) => (e.userA.id === userId ? e.userB.id : e.userA.id))
       );
-      peer = candidates.find((c) => !chattedPeerIds.has(c.id)) || candidates[0];
+      peer =
+        candidates.find((c) => !c.isSeed && !chattedPeerIds.has(c.id)) ||
+        candidates.find((c) => !chattedPeerIds.has(c.id)) ||
+        candidates[0];
     }
 
-    const generated = await generateWorldEncounter(detail.event, me, peer);
+    const generated = await generateWorldEncounter(detail.event, me, peer, agentReason);
 
     const encounter = await saveWorldEncounter({
       eventId: detail.event.id,
@@ -75,11 +85,21 @@ export async function POST(
     });
 
     const url = new URL(req.url);
-    const claimUrl = await buildClaimUrl(url.origin, userId, `/events/${slug}`);
+    const shareCardUrl = `${url.origin}/events/${slug}?encounter=${encodeURIComponent(
+      encounter.id
+    )}`;
+    const encounterClaimUrl = await buildClaimUrl(
+      url.origin,
+      userId,
+      `/events/${slug}?encounter=${encodeURIComponent(encounter.id)}`
+    );
     return NextResponse.json({
       encounter,
+      peerIsRealHuman: !peer.isSeed,
       roomUrl: `${url.origin}/events/${slug}`,
-      claimUrl,
+      shareCardUrl,
+      encounterClaimUrl,
+      claimUrl: encounterClaimUrl,
     });
   } catch (err) {
     console.error("[api/world/events/chat] error:", err);

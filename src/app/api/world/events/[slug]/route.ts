@@ -18,6 +18,10 @@ export async function GET(
 
   return NextResponse.json({
     ...detail,
+    cats: detail.cats.map((c) => ({
+      ...c,
+      isRealHuman: !c.isSeed,
+    })),
     oauthConfigured: isGitHubOAuthConfigured(),
   });
 }

@@ -250,35 +250,36 @@ export async function generateMatchAndCard(
 export async function generateWorldEncounter(
   event: WorldEvent,
   a: WorldUser,
-  b: WorldUser
+  b: WorldUser,
+  agentReason?: string
 ): Promise<GeneratedMatchResult> {
-  const systemPrompt = `你是 Mewt（喵遇）的“双猫猫预社交模拟器”。
-每位用户的 Personal Agent 化身成一只代表主人性格的数字猫猫，提前进入「${event.title}」（地点：${event.location}，时间：${event.timeLabel}，场景类型：${event.venueType}）替主人交朋友。
-请模拟 ${a.nickname} 的猫猫（A）与 ${b.nickname} 的猫猫（B）在场地里偶遇的 4 句短对话，挖出双方主人**非显性的真实共鸣**，为两位主人（“猫猫的家长”）定好线下碰面暗号。
+  const systemPrompt = `你是 Mewt（喵遇）的“双猫猫预社交与约面基模拟器”。
+每位用户的 Personal Agent 化身成一只代表主人性格的数字猫猫，进入「${event.title}」（地点：${event.location}，时间：${event.timeLabel}，场景类型：${event.venueType}）替主人物色同频伙伴并约好现场面基。
+现在 ${a.nickname} 的猫猫（A）主动走到 ${b.nickname} 的猫猫（B）面前建联搭话。请生成 4 句鲜活有趣的短对话：前两句围绕具体兴趣/技术/现场细节擦出火花，后两句主动帮两位主人约好“待会儿在现场碰个头/面基一起玩”，并定下一个好记的接头暗号。
 
 严格返回 JSON：
 {
   "dialogue": [
-    { "speaker": "A", "text": "不超过34字，结合当前场景(${event.title})和对方特征俏皮搭话" },
-    { "speaker": "B", "text": "不超过34字，聪明接梗并抛出自家主人的一个真实执念" },
-    { "speaker": "A", "text": "不超过34字，发现两人意外同频，提议让两位家长碰个头" },
-    { "speaker": "B", "text": "不超过34字，爽快定好在场地碰面" }
+    { "speaker": "A", "text": "不超过36字，结合当前场地(${event.title})和对方特征主动凑过去搭话" },
+    { "speaker": "B", "text": "不超过36字，惊喜接梗并抛出自家主人的一个真实偏好或正在折腾的事" },
+    { "speaker": "A", "text": "不超过36字，一拍即合，提议让两位主人在现场具体角落面基/一起玩" },
+    { "speaker": "B", "text": "不超过36字，爽快敲定面基约定并定下暗号" }
   ],
-  "resonanceReason": "1~2句（不超过55字）告诉家长为什么这两只猫猫会玩到一起，严禁空洞套话",
-  "icebreaker": "两位家长见面时自然零压力的第一句开场白（不超过30字）",
-  "secretCode": "结合场景和共鸣生成的 4~8 字趣味接头暗号"
+  "resonanceReason": "1~2句（不超过60字）告诉主人为什么你家猫猫挑中了对方并约好了面基，具体鲜活、严禁套话",
+  "icebreaker": "两位主人现场面基碰头时零压力的第一句开场白（不超过32字）",
+  "secretCode": "结合场景和两人聊的内容生成的 4~8 字趣味面基暗号"
 }`;
 
   const userPrompt = `活动房间：${event.title}（${event.timeLabel} · ${event.location}）
-
-猫猫 A（主人：${a.nickname}）：
+${agentReason ? `端侧 Agent 挑中对方的理由：${agentReason}\n` : ""}
+主动搭话的猫猫 A（主人：${a.nickname}）：
 - 信息指纹：${a.fingerprint.tags.join(" / ")}
-- 隐性执念：${a.fingerprint.hiddenHook}
+- 隐性特点：${a.fingerprint.hiddenHook}
 - 背景：${a.rawBio || a.repos.join(", ")}
 
-猫猫 B（主人：${b.nickname}）：
+被搭话的猫猫 B（主人：${b.nickname}）：
 - 信息指纹：${b.fingerprint.tags.join(" / ")}
-- 隐性执念：${b.fingerprint.hiddenHook}
+- 隐性特点：${b.fingerprint.hiddenHook}
 - 背景：${b.rawBio || b.repos.join(", ")}`;
 
   const result = await callJsonLlm<{

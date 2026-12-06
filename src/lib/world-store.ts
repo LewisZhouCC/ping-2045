@@ -846,6 +846,10 @@ export async function getRoomDetailBySlug(
     .filter((a) => a.eventId === event.id && a.state === "joined")
     .map((a) => userMap.get(a.userId))
     .filter((u): u is WorldUser => Boolean(u))
+    .sort((a, b) => {
+      if (a.isSeed !== b.isSeed) return a.isSeed ? 1 : -1;
+      return b.lastSeenAt - a.lastSeenAt;
+    })
     .map((u) => buildUserProfile(u, events, attendances));
 
   const meUser = viewerUserId ? userMap.get(viewerUserId) || null : null;

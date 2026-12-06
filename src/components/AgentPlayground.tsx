@@ -284,11 +284,16 @@ export function AgentPlayground({
             {isHovered && (
               <div className="mb-2 w-60 rounded-2xl bg-white p-3.5 text-left shadow-[0_12px_36px_-8px_rgba(19,21,23,0.2)] ring-1 ring-black/[0.08]">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-[#131517]">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#131517]">
+                    {!cat.isSeed && (
+                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    )}
                     {cat.nickname}
                     {isMe ? "（我）" : ""}
                   </span>
-                  <span className="text-[11px] text-[#8c9196]">{catStyle.coatName}</span>
+                  <span className="text-[11px] text-[#8c9196]">
+                    {!cat.isSeed ? "真人玩家" : catStyle.coatName}
+                  </span>
                 </div>
                 <p className="mt-1 text-xs text-[#5f6368]">
                   {cat.fingerprint.tags.join(" · ")}
@@ -323,7 +328,7 @@ export function AgentPlayground({
 
             {/* Nameplate */}
             <div
-              className={`mt-0.5 rounded-full font-medium shadow-xs ring-1 ${
+              className={`mt-0.5 inline-flex items-center gap-1 rounded-full font-medium shadow-xs ring-1 ${
                 compact ? "px-2 py-0 text-[10px]" : "px-2.5 py-0.5 text-xs"
               } ${
                 isMe
@@ -331,8 +336,11 @@ export function AgentPlayground({
                   : "bg-white/95 text-[#131517] ring-black/[0.06]"
               }`}
             >
-              {cat.nickname}
-              {isMe && <span className="ml-1 text-amber-300">· 我</span>}
+              {!cat.isSeed && !isMe && (
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+              )}
+              <span>{cat.nickname}</span>
+              {isMe && <span className="text-amber-300">· 我</span>}
             </div>
           </div>
         );
