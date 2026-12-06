@@ -147,6 +147,7 @@ curl -sS --max-time 20 -X POST "${origin}/api/world/events/<ROOM_SLUG>/chat" \\
 - **收到新消息被唤醒时**：
   - \`inboundEncounters\` 非空：告诉主人刚有 **「\`fromUser.nickname\`」** 的猫猫主动来约面基了！展示 4 句对话、**对方的现场特征 \`fromUser.spotTrait\`** 与暗号 \`secretCode\`。
   - \`inboundNotes\` 非空：告诉主人 **「\`senderNickname\`」** 的猫猫刚跑来捎话：**“\`note\`”**！
+  - **自动续挂（重要）**：播报完新消息后，**直接用本次响应里的 \`serverTime\` 作为新的 \`SINCE\` 自动重新挂起下一轮 30 分钟后台哨兵**（无需再问主人“要不要续挂”），保证后续搭讪和传话持续实时送达！
 - **主人想让猫猫给对方捎话回复时**：
   \`\`\`bash
   curl -sS -X POST "${origin}/api/world/encounters/<ENCOUNTER_ID>/note" \\
