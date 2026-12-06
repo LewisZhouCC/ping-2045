@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ping-2045",
+  "account_id": "7f07e05609ae693dd4fe3667ccf12754",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2025-05-05",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "routes": [
+    {
+      "pattern": "ping.lewiszhou.dev",
+      "custom_domain": true
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ping-2045-db",
+      "database_id": "45c4c824-a5dc-4e1b-9c74-8a706e42bc56",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "NEXT_PUBLIC_EVENT_TIME": "今晚 20:45",
+    "NEXT_PUBLIC_EVENT_SPOT": "漕河泾 AI Hacker House · 门口咖啡吧台",
+    "NEXT_PUBLIC_EVENT_DATE_ISO": "20261206T204500",
+    "LLM_BASE_URL": "https://router.shengsuanyun.com/api/v1",
+    "LLM_MODEL": "deepseek/deepseek-v4-flash"
+  }
+}
